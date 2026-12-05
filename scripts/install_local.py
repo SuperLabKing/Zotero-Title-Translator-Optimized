@@ -10,6 +10,7 @@ parser.add_argument('--profile', required=True)
 parser.add_argument('--xpi', default=str(ROOT / ('dist/zotero-title-translator-' + json.loads((ROOT / 'manifest.json').read_text(encoding='utf-8'))['version'] + '.xpi')))
 parser.add_argument('--check', action='store_true')
 parser.add_argument('--enable-backfill', action='store_true', help='Enable unlimited RSS and ordinary-library title backfill')
+parser.add_argument('--show-progress', action='store_true', help='Enable the non-modal translation progress panel')
 args = parser.parse_args()
 profile = Path(args.profile).resolve()
 if os.name != 'nt': raise SystemExit('This installer is for Windows only')
@@ -42,13 +43,17 @@ try:
         prefs = profile / 'prefs.js'
         old_prefs = prefs.read_bytes()
         new_prefs = old_prefs
+        settings = {}
         if args.enable_backfill:
+            settings.update({'rssDailyLimit': 0, 'rssBackfillEnabled': True, 'rssNewItems': True,
+                'rssOnStartup': True, 'rssAfterRefresh': True, 'libraryBackfillEnabled': True,
+                'libraryOnStartup': True, 'rssRangeDays': 0, 'rssRetryEnabled': True})
+        if args.show_progress:
+            settings['showTranslationProgress'] = True
+        if settings:
             import re
             text = old_prefs.decode('utf-8')
             newline = '\r\n' if '\r\n' in text else '\n'
-            settings = {'rssDailyLimit': 0, 'rssBackfillEnabled': True, 'rssNewItems': True,
-                'rssOnStartup': True, 'rssAfterRefresh': True, 'libraryBackfillEnabled': True,
-                'libraryOnStartup': True, 'rssRangeDays': 0, 'rssRetryEnabled': True}
             # user.js takes precedence at startup; do not silently edit another config file.
             user_js = profile / 'user.js'
             if user_js.exists():

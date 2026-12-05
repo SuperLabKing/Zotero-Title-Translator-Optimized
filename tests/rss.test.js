@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { createRSSBackfill } = require('../rss-backfill');
+const { createTranslationProgress } = require('../translation-progress');
 const core = require('../core');
 function fixture(id, days = 0, extra = '', title = `English paper ${id}`, libraryID = 2) {
     const fields = { title, extra, date: '1900-01-01' };
@@ -28,7 +29,9 @@ function harness(items, prefs = {}, sharedPrefs = null) {
         Notifier: { registerObserver: o => { observer = o; return 1; }, unregisterObserver: () => { observer = null; } } };
     const classify = list => ({ workItems: list.filter(i => !i.deleted && i.isRegularItem() && i.isEditable() && i.getField('title') && !core.readTranslation(i.getField('extra')) && !core.isMostlyChinese(i.getField('title'))).map(item => ({ item, title: item.getField('title') })) });
     let fail = false, status = 0, cancelDuringRequest = false;
+    const progress = createTranslationProgress();
     const adapter = { Zotero, core, pref: (n, d) => prefs[n] ?? d, setPref: (n, v) => prefs[n] = v,
+        progress,
         delay: ms => ms <= 1000 ? Promise.resolve() : new Promise(resolve => timers.push({ ms, resolve })),
         classify, busy: () => false, configurationError: () => '', wake: () => wake++,
         notice: s => notices.push(s), confirmReset: () => true, confirm: (count, cap) => { confirmations.push([count, cap]); return prefs.confirm !== false; },
@@ -43,7 +46,7 @@ function harness(items, prefs = {}, sharedPrefs = null) {
             } catch (reason) { return { status: 'rejected', reason }; }
         })) };
     const rss = createRSSBackfill(adapter);
-    return { rss, prefs, Zotero, adapter, timers, original, notices, confirmations,
+    return { rss, prefs, Zotero, adapter, timers, original, notices, confirmations, progress,
         get requests() { return requests; }, get wake() { return wake; }, get observer() { return observer; },
         set fail(v) { fail = v; }, set status(v) { status = v; }, set cancelDuringRequest(v) { cancelDuringRequest = v; } };
 }
@@ -74,6 +77,7 @@ async function test() {
     await unlimited.rss.scan();
     for (let batch = 0; batch < 3; batch++) await unlimited.rss.drain();
     assert.equal(unlimited.requests, 45); assert.equal(unlimited.rss.hasWork(), false);
+    assert.equal(unlimited.progress.snapshot().total, 45); assert.equal(unlimited.progress.snapshot().success, 45);
     const restarted = harness([fixture(40)], {}, unlimited.prefs);
     await restarted.rss.scan(); await restarted.rss.drain(); assert.equal(restarted.requests, 1);
 
@@ -147,13 +151,15 @@ async function test() {
     let source = fs.readFileSync('bootstrap.js', 'utf8');
     source = source.replace('backfillRSS: () => rss.scan(true),', 'test: { rss, scopeFromRows, scopeIsEditable, scopeMenuLabel, getScopeRegularItems, registerOfficialMenus, translateScope, classifyItems, executeTranslationBatch, processAutomaticTranslationQueue, queueAutomaticTranslation, setRequest: f => { requestTranslation = f; } }, backfillRSS: () => rss.scan(true),');
     const ordinary = fixture(101, 0, '', 'Ordinary paper', 1);
-    const integration = harness([ordinary, fixture(102)]);
-    const context = { ZoteroTitleTranslatorCore: core, createRSSBackfill, Services: { prompt: { confirm: () => true } },
+    const integrationItems = [ordinary, fixture(102)];
+    const integration = harness(integrationItems);
+    const context = { ZoteroTitleTranslatorCore: core, createRSSBackfill, createTranslationProgress, Services: { prompt: { confirm: () => true } },
         Zotero: { ...integration.Zotero, Prefs: { get: n => n.endsWith('sourceLanguageCode') ? 'en' : n.endsWith('autoTranslateOnAdd') ? true : n.endsWith('showCompletionNotification') || n.endsWith('libraryBackfillEnabled') ? false : undefined, set: () => {} },
             Promise: { delay: ms => ms === 0 ? Promise.resolve() : new Promise(() => {}) }, getMainWindow: () => null, getMainWindows: () => [], debug: () => {}, logError: e => { throw e; }, ItemTreeManager: { refreshColumns: () => {} } } };
     vm.createContext(context); vm.runInContext(source, context);
     context.ZoteroTitleTranslatorCore = core;
-    const api = context.createTitleTranslator('file:///test/').test;
+    const plugin = context.createTitleTranslator('file:///test/');
+    const api = plugin.test;
     let actualRequests = 0;
     api.setRequest(async () => { actualRequests++; return '集成测试译文'; });
     api.queueAutomaticTranslation([101, 101, 102]); await api.processAutomaticTranslationQueue();
@@ -169,6 +175,24 @@ async function test() {
     await api.executeTranslationBatch(null, api.classifyItems([forceItem], true), 'test');
     assert.equal(forceRequests, 1); assert.ok(forceItem.getField('extra').includes('主动重新翻译'));
     assert.ok(forceItem.getField('extra').includes('DOI: 10/local'));
+    const cancelledManual = fixture(106);
+    let release;
+    api.setRequest(() => new Promise(resolve => {release = resolve;}));
+    const runningManual = api.executeTranslationBatch(null, api.classifyItems([cancelledManual], false), 'test');
+    assert.equal(plugin.getTranslationProgress().total, 1);
+    plugin.cancelRSS(); release('不可保存的取消结果'); await runningManual;
+    assert.equal(cancelledManual.getField('extra'), '');
+    assert.equal(plugin.getTranslationProgress().phase, 'cancelled');
+    assert.equal(plugin.getTranslationProgress().remaining, 1);
+    const importWithAbstract = fixture(110, 0, '', 'Cancelled import title', 1);
+    importWithAbstract.setField('abstractNote', 'An English abstract that should not start after cancellation.');
+    integrationItems.push(importWithAbstract);
+    const oldGet = context.Zotero.Prefs.get;
+    context.Zotero.Prefs.get = name => name.endsWith('autoTranslateAbstractOnAdd') ? true : oldGet(name);
+    const requestedKinds = [];
+    api.setRequest(async (text, kind) => {requestedKinds.push(kind); plugin.cancelRSS(); return 'Cancelled';});
+    api.queueAutomaticTranslation([110]); await api.processAutomaticTranslationQueue();
+    assert.deepEqual(requestedKinds, ['title']); assert.equal(importWithAbstract.getField('extra'), '');
     // Use the real collection-tree menu callbacks, including a read-only feed row.
     const window = { ZoteroPane: {} }, feedRow = { ref: {libraryID: 2}, editable: false, isFeed: () => true };
     const feedScope = api.scopeFromRows(window, [feedRow]);

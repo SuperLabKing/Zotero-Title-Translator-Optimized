@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.2', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.3', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -64,7 +64,16 @@ async function run() {
     find(5).setField('extra', 'titleTranslation: 原有标题译文\nabstractTranslation: 原有摘要译文\nDOI: 10/local'); await find(5).saveTx();
     set('rssBackfillEnabled', true);
     await addon.disable(); await addon.enable(); await wait(() => Zotero.ZoteroTitleTranslator);
+    await wait(() => Zotero.ZoteroTitleTranslator.getTranslationProgress().total >= 4);
+    const liveProgress = Zotero.ZoteroTitleTranslator.getTranslationProgress();
+    const progressWindow = Zotero.getMainWindow();
+    const progressPanel = progressWindow.document.getElementById('ztt-translation-progress');
+    check('live auto progress shows the full queue without taking focus', liveProgress.phase === 'running' && liveProgress.total === 4
+        && progressPanel && !progressPanel.contains(progressWindow.document.activeElement));
     await wait(() => [1, 2, 3, 4].every(n => /titleTranslation:/.test(find(n).getField('extra'))));
+    await wait(() => Zotero.ZoteroTitleTranslator.getTranslationProgress().phase === 'done');
+    check('completed auto progress matches saved translations', Zotero.ZoteroTitleTranslator.getTranslationProgress().success === 4
+        && progressPanel.querySelector('[data-role="detail"]').textContent.includes('4 / 4'));
     check('startup: new/day-3 publication and receipt-day-7/day-30', await count() === 4, await count());
     check('Chinese and existing translations skipped', !/titleTranslation:/.test(find(6).getField('extra')) && find(5).getField('extra').includes('原有标题译文'));
     const beforeRefresh = await count(); await feed.updateFeed(); await Zotero.Promise.delay(5000);
@@ -103,7 +112,9 @@ async function run() {
         check('manual button with master disabled', await count() === beforeManual + 1);
         const eleventh = await add(11, false);
         const beforeCancel = await count();
-        await Zotero.ZoteroTitleTranslator.backfillRSS(); Zotero.ZoteroTitleTranslator.cancelRSS();
+        await Zotero.ZoteroTitleTranslator.backfillRSS();
+        Zotero.getMainWindow().document.getElementById('ztt-translation-progress').querySelector('[data-role="cancel"]').click();
+        check('progress panel cancel button cancels the queue', Zotero.ZoteroTitleTranslator.getTranslationProgress().phase === 'cancelled');
         await Zotero.Promise.delay(2500);
         check('cancel queued requests', await count() === beforeCancel && !/titleTranslation:/.test(eleventh.getField('extra')));
         await state({ failNext: 1 }); await Zotero.ZoteroTitleTranslator.backfillRSS();
@@ -129,7 +140,11 @@ async function run() {
     const beforeLibrary = await count();
     set('rssDailyLimit', 2); set('rssBatchLimit', 3); set('libraryBackfillEnabled', true);
     await addon.disable(); await addon.enable(); await wait(() => Zotero.ZoteroTitleTranslator);
+    await wait(() => Zotero.ZoteroTitleTranslator.getTranslationProgress().total >= 7);
+    check('ordinary history progress total spans all batches', Zotero.ZoteroTitleTranslator.getTranslationProgress().total >= 7);
     await wait(() => ordinary.every(item => /titleTranslation:/.test(item.getField('extra'))));
+    await wait(() => Zotero.ZoteroTitleTranslator.getTranslationProgress().phase === 'done');
+    check('multi-batch progress reaches completion', Zotero.ZoteroTitleTranslator.getTranslationProgress().done === Zotero.ZoteroTitleTranslator.getTranslationProgress().total);
     check('ordinary history across automatic batches, ignoring old daily limit 2', await count() >= beforeLibrary + 7);
     check('existing ordinary translation preserved', preservedNormal.getField('extra').includes('保留文库旧译文'));
     set('autoTranslateOnAdd', true);
@@ -152,13 +167,17 @@ async function run() {
         return target[property];
     }});
     const mainWindow = Zotero.getMainWindow();
-    function menuFor(row, label) {
+    async function menuFor(row, label) {
         const popup = mainWindow.document.createXULElement('menupopup');
         mainWindow.document.documentElement.appendChild(popup);
+        let node;
+        await wait(() => {
         Zotero.MenuManager.updateMenuPopup(popup, 'main/library/collection', {
             event: {target: popup, currentTarget: popup}, getContext: () => ({collectionTreeRows: [row]})
         });
-        const node = [...popup.querySelectorAll('menuitem')].find(n => n.getAttribute('label') === label);
+        node = [...popup.querySelectorAll('menuitem')].find(n => n.getAttribute('label') === label);
+        return node && !node.hidden && !node.disabled;
+        });
         check('left-tree menu visible: ' + label, node && !node.hidden && !node.disabled);
         return {popup, node};
     }
@@ -173,7 +192,7 @@ async function run() {
         }
         const beforeTree = await count();
         await Zotero.Promise.delay(1000);
-        const collectionMenu = menuFor(new Zotero.CollectionTreeRow(null, 'collection', parent), '翻译此分类中的未翻译标题（含子分类）');
+        const collectionMenu = await menuFor(new Zotero.CollectionTreeRow(null, 'collection', parent), '翻译此分类中的未翻译标题（含子分类）');
         collectionMenu.node.dispatchEvent(new mainWindow.Event('command'));
         await wait(() => treeItems.slice(0, 2).every(item => /titleTranslation:/.test(item.getField('extra'))));
         check('collection command includes descendants, deduplicates and excludes outside items', await count() === beforeTree + 2 && !/titleTranslation:/.test(treeItems[2].getField('extra')));
@@ -184,12 +203,12 @@ async function run() {
         const otherItem = new Zotero.FeedItem('journalArticle'); otherItem.libraryID = otherFeed.id;
         otherItem.guid = 'urn:test:other-feed'; otherItem.setField('title', 'Other feed only English paper'); await otherItem.saveTx();
         const beforeFeedMenu = await count();
-        const feedMenu = menuFor(new Zotero.CollectionTreeRow(null, 'feed', feed), '翻译此订阅中的未翻译标题');
+        const feedMenu = await menuFor(new Zotero.CollectionTreeRow(null, 'feed', feed), '翻译此订阅中的未翻译标题');
         feedMenu.node.dispatchEvent(new mainWindow.Event('command'));
         await wait(() => /titleTranslation:/.test(twelfth.getField('extra')));
         check('subscription command translates only the right-clicked feed', await count() === beforeFeedMenu + 1 && !/titleTranslation:/.test(otherItem.getField('extra')));
         feedMenu.popup.remove();
-        const feedsMenu = menuFor(new Zotero.CollectionTreeRow(null, 'feeds', null), '翻译全部 RSS 订阅中的未翻译标题');
+        const feedsMenu = await menuFor(new Zotero.CollectionTreeRow(null, 'feeds', null), '翻译全部 RSS 订阅中的未翻译标题');
         feedsMenu.node.dispatchEvent(new mainWindow.Event('command'));
         await wait(() => /titleTranslation:/.test(otherItem.getField('extra')));
         check('subscriptions header command translates all feed candidates', await count() === beforeFeedMenu + 2);

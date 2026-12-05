@@ -83,6 +83,7 @@ pref("extensions.zotero.titleTranslator.autoTranslateAbstractOnAdd", false);
 
 // 完成通知：使用无声的 Zotero.ProgressWindow，不使用系统 alert。
 pref("extensions.zotero.titleTranslator.showCompletionNotification", true);
+pref("extensions.zotero.titleTranslator.showTranslationProgress", true);
 pref("extensions.zotero.titleTranslator.completionNotificationSeconds", 6);
 
 // 批量处理

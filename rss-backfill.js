@@ -13,6 +13,8 @@
         if (!ledger || typeof ledger !== 'object' || Array.isArray(ledger)) ledger = {};
         ledger.failures ||= {};
         const persist = () => a.setPref('rssLedger', JSON.stringify(ledger));
+        const progress = a.progress || {enqueue() {}, mark() {}, fail() {}, cancel() {}};
+        const progressID = item => `title:${item.id}`;
         const enabled = () => active && !!a.pref('rssBackfillEnabled', true);
         const libraryEnabled = () => active && !!a.pref('libraryBackfillEnabled', true);
         const isFeed = item => !!item && !!a.Zotero.Libraries.get(item.libraryID)?.isFeed;
@@ -46,6 +48,7 @@
             if (!active || !item || inFlight.has(item.id) || (!manual && !enabledFor(item)) || !eligible(item, manual) || !canRetry(item, manual)) return;
             // Never downgrade an explicitly confirmed manual request.
             pending.set(item.id, manual || pending.get(item.id) || false);
+            progress.enqueue([progressID(item)], '文库与 RSS 自动补译');
         }
         async function scan(manual = false, libraryIDs = null, scope = 'rss') {
             const token = generation;
@@ -101,6 +104,7 @@
             if (!active || a.busy() || !pending.size) return;
             if (a.configurationError()) {
                 pending.clear();
+                progress.cancel();
                 a.notice('翻译服务尚未配置完成，请在配置后手动补译。');
                 return;
             }
@@ -116,11 +120,27 @@
                 return;
             }
             const classified = a.classify(items, false);
+            const workIDs = new Set(classified.workItems.map(work => work.item.id));
+            entries.forEach(([id]) => { if (!workIDs.has(id)) progress.mark(`title:${id}`, 'skipped'); });
             if (!classified.workItems.length) return;
             items.forEach(item => inFlight.add(item.id));
+            const reported = new Set();
+            function report(work, outcome, error) {
+                if (reported.has(work.item.id)) return;
+                reported.add(work.item.id);
+                if (outcome === 'failed') {
+                    const f = failure(work.item);
+                    const status = Number(error?.status || error?.xmlhttp?.status || 0);
+                    const permanent = status >= 400 && status < 500 && status !== 408 && status !== 429;
+                    const retry = active && token === generation && enabledFor(work.item)
+                        && a.pref('rssRetryEnabled', true) && f && f.attempts < 3 && !permanent;
+                    progress.fail(progressID(work.item), !!retry);
+                } else progress.mark(progressID(work.item), outcome);
+            }
             let results;
             try { results = await a.run(classified, {
                 rss: true,
+                onItemResult: report,
                 valid: ({ item, title }) => active && token === generation && (modes.get(item.id) || enabledFor(item))
                     && eligible(item, modes.get(item.id)) && titleOf(item) === title,
                 beforeRequest: async ({ item, title }) => {
@@ -132,11 +152,14 @@
                     const previous = failure(item);
                     ledger.failures[key(item)] = { title, attempts: (previous?.attempts || 0) + 1, next: Date.now() + 60000, permanent: false };
                     persist();
+                    progress.mark(progressID(item), 'running');
                     return true;
                 }
             }); } finally { items.forEach(item => inFlight.delete(item.id)); }
             (results || []).forEach((result, index) => {
                 const item = classified.workItems[index].item;
+                report(classified.workItems[index], result.status === 'rejected' ? 'failed'
+                    : a.core.readTranslation(item.getField('extra')) ? 'succeeded' : 'skipped', result.reason);
                 if (a.core.readTranslation(item.getField('extra'))) delete ledger.failures[key(item)];
                 else if (result.status === 'rejected') {
                     const f = failure(item);
@@ -154,13 +177,17 @@
                 });
                 if (retry.length) a.delay(60000).then(() => {
                     if (!active || token !== generation) return;
-                    retry.forEach(item => enqueue(item));
+                    retry.forEach(item => {
+                        if (enabledFor(item) && eligible(item)) enqueue(item);
+                        else progress.mark(progressID(item), 'skipped');
+                    });
                     if (pending.size) a.wake();
                 }).catch(() => {});
             }
         }
         function cancel() {
             generation++; scanGeneration++; pending.clear(); scheduledScopes.clear();
+            progress.cancel();
             a.notice('已取消 RSS 与文库补译队列；正在进行的请求结束后不会写入结果。');
         }
         function resetFailures() {

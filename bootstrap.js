@@ -16,6 +16,7 @@ async function startup({ id, version, rootURI }, reason) {
     Services.scriptloader.loadSubScript(rootURI + "core.js", ZTTGlobal);
     ZoteroTitleTranslatorCore = ZTTGlobal.ZoteroTitleTranslatorCore;
     Services.scriptloader.loadSubScript(rootURI + "rss-backfill.js", ZTTGlobal);
+    Services.scriptloader.loadSubScript(rootURI + "translation-progress.js", ZTTGlobal);
 
     ZoteroTitleTranslator = createTitleTranslator(rootURI);
     Zotero.ZoteroTitleTranslator = ZoteroTitleTranslator;
@@ -76,11 +77,15 @@ function createTitleTranslator(rootURI) {
     let autoTranslateScheduleGeneration = 0;
     let lastAutoTranslateConfigError = "";
     const autoTranslatePendingIDs = new Set();
+    let translationCancelGeneration = 0;
+    let progressPanel = null, progressCloseGeneration = 0;
+    const translationProgress = ZTTGlobal.createTranslationProgress(renderTranslationProgress);
     const rss = ZTTGlobal.createRSSBackfill({
         Zotero, core: ZoteroTitleTranslatorCore, pref, setPref,
         delay: ms => Zotero.Promise.delay(ms),
         classify: classifyItems, busy: () => busy,
         configurationError: translationConfigurationError,
+        progress: translationProgress,
         wake: () => queueAutomaticTranslation([]),
         run: (classified, options) => executeTranslationBatch(
             Zotero.getMainWindow(), classified, "RSS 与文库标题自动补译", options
@@ -155,6 +160,52 @@ function createTitleTranslator(rootURI) {
         return Boolean(
             pref("showCompletionNotification", true)
         );
+    }
+
+    function renderTranslationProgress(state) {
+        if (!pluginActive || !pref('showTranslationProgress', true)) {
+            progressPanel?.remove(); progressPanel = null; return;
+        }
+        const window = Zotero.getMainWindow();
+        if (!window?.document) return;
+        const document = window.document;
+        const generation = ++progressCloseGeneration;
+        if (!progressPanel?.isConnected || progressPanel.ownerDocument !== document) {
+            progressPanel?.remove();
+            const html = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag);
+            progressPanel = html('div'); progressPanel.id = 'ztt-translation-progress';
+            progressPanel.setAttribute('role', 'status'); progressPanel.setAttribute('aria-live', 'polite');
+            progressPanel.style.cssText = 'position:fixed;right:18px;bottom:24px;z-index:10000;width:310px;max-width:calc(100vw - 40px);padding:12px 14px;border:1px solid var(--fill-quinary,GrayText);border-radius:8px;background:Canvas;color:CanvasText;box-shadow:0 4px 18px #0002;font:12px/1.6 system-ui;';
+            const header = html('div'); header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;';
+            const title = html('strong'); title.dataset.role = 'title';
+            const cancel = html('button'); cancel.type = 'button'; cancel.dataset.role = 'cancel';
+            cancel.style.cssText = 'font:inherit;padding:2px 9px;cursor:pointer;';
+            cancel.addEventListener('click', () => {
+                if (translationProgress.snapshot().phase === 'running') cancelAllTranslations();
+                else { progressPanel?.remove(); progressPanel = null; }
+            });
+            header.append(title, cancel);
+            const bar = html('progress'); bar.dataset.role = 'bar'; bar.style.cssText = 'display:block;width:100%;height:8px;margin:8px 0;';
+            const detail = html('div'); detail.dataset.role = 'detail';
+            const counts = html('div'); counts.dataset.role = 'counts';
+            const retry = html('div'); retry.dataset.role = 'retry';
+            progressPanel.append(header, bar, detail, counts, retry); document.documentElement.appendChild(progressPanel);
+        }
+        const node = role => progressPanel.querySelector(`[data-role="${role}"]`);
+        node('title').textContent = state.phase === 'cancelled' ? '翻译已取消' : state.phase === 'done' ? '翻译已完成' : '翻译进行中';
+        node('bar').max = Math.max(1, state.total); node('bar').value = state.done;
+        node('detail').textContent = `已处理 ${state.done} / ${state.total}；剩余 ${state.remaining}`;
+        node('counts').textContent = `成功 ${state.success}；失败 ${state.failed}；跳过 ${state.skipped}`;
+        node('retry').textContent = state.retrying ? `等待重试 ${state.retrying}；失败请求累计 ${state.failedRequests}` : '';
+        node('cancel').textContent = state.phase === 'running' ? '取消' : '关闭';
+        if (state.phase !== 'running') Zotero.Promise.delay(6000).then(() => {
+            if (generation === progressCloseGeneration) { progressPanel?.remove(); progressPanel = null; }
+        }).catch(() => {});
+    }
+
+    function cancelAllTranslations() {
+        translationCancelGeneration++; autoTranslateScheduleGeneration++; autoTranslatePendingIDs.clear();
+        rss.cancel(); translationProgress.cancel();
     }
 
     function completionNotificationDurationMs() {
@@ -2181,6 +2232,7 @@ function createTitleTranslator(rootURI) {
         }
 
         autoTranslateRunning = true;
+        const queueCancelToken = translationCancelGeneration;
 
         try {
             const configurationError =
@@ -2213,6 +2265,7 @@ function createTitleTranslator(rootURI) {
             lastAutoTranslateConfigError = "";
 
             const loaded = await Zotero.Items.getAsync(ids);
+            if (!pluginActive || queueCancelToken !== translationCancelGeneration) return;
             const items = (
                 Array.isArray(loaded) ? loaded : [loaded]
             ).filter(item => isEditableRegularItem(item) && !rss.isFeed(item));
@@ -2236,7 +2289,7 @@ function createTitleTranslator(rootURI) {
                 );
             }
 
-            if (abstractClassified?.workItems.length) {
+            if (abstractClassified?.workItems.length && queueCancelToken === translationCancelGeneration && pluginActive) {
                 await executeAbstractTranslationBatch(
                     Zotero.getMainWindow(),
                     abstractClassified,
@@ -2332,6 +2385,8 @@ function createTitleTranslator(rootURI) {
         let translated = 0;
         const failures = [];
 
+        const cancelToken = translationCancelGeneration;
+        if (!options.rss) translationProgress.enqueue(workItems.map(work => `title:${work.item.id}`), scopeLabel);
         busy = true;
         updateAllWindowMenus();
 
@@ -2341,10 +2396,15 @@ function createTitleTranslator(rootURI) {
                 concurrency,
                 async (work) => {
                     const { item, title } = work;
+                    let outcome = 'skipped', error;
+                    try {
+                    if (!pluginActive || cancelToken !== translationCancelGeneration) return null;
                     if (options.valid && !options.valid(work)) return null;
                     if (options.beforeRequest && !await options.beforeRequest(work)) return null;
+                    if (!options.rss) translationProgress.mark(`title:${item.id}`, 'running');
                     const translation = await requestTranslation(title, "title", options.rss ? 0 : undefined);
                     // Recheck after HTTP: a user may edit/delete/translate the item meanwhile.
+                    if (!pluginActive || cancelToken !== translationCancelGeneration) return null;
                     if (options.valid && !options.valid(work)) return null;
                     const oldExtra = item.getField("extra") || "";
                     item.setField(
@@ -2356,7 +2416,14 @@ function createTitleTranslator(rootURI) {
                     );
                     await item.saveTx();
                     translated++;
+                    outcome = 'succeeded';
                     return translation;
+                    } catch (caught) { outcome = 'failed'; error = caught; throw caught; }
+                    finally {
+                        if (options.onItemResult) { try { options.onItemResult(work, outcome, error); } catch (_) {} }
+                        else if (outcome === 'failed') translationProgress.fail(`title:${item.id}`, false);
+                        else translationProgress.mark(`title:${item.id}`, outcome);
+                    }
                 }
             );
 
@@ -2412,7 +2479,7 @@ function createTitleTranslator(rootURI) {
                 );
             }
 
-            showSilentNotification(
+            if (!pref('showTranslationProgress', true) && cancelToken === translationCancelGeneration) showSilentNotification(
                 window,
                 failures.length
                     ? "标题翻译完成（部分失败）"
@@ -2460,6 +2527,8 @@ function createTitleTranslator(rootURI) {
         let translated = 0;
         const failures = [];
 
+        const cancelToken = translationCancelGeneration;
+        translationProgress.enqueue(workItems.map(work => `abstract:${work.item.id}`), scopeLabel);
         busy = true;
         updateAllWindowMenus();
 
@@ -2468,10 +2537,15 @@ function createTitleTranslator(rootURI) {
                 workItems,
                 concurrency,
                 async ({ item, abstractText }) => {
+                    let outcome = 'skipped';
+                    try {
+                    if (!pluginActive || cancelToken !== translationCancelGeneration) return null;
+                    translationProgress.mark(`abstract:${item.id}`, 'running');
                     const translation = await requestTranslation(
                         abstractText,
                         "abstract"
                     );
+                    if (!pluginActive || cancelToken !== translationCancelGeneration) return null;
                     const oldExtra = item.getField("extra") || "";
                     item.setField(
                         "extra",
@@ -2483,7 +2557,13 @@ function createTitleTranslator(rootURI) {
                     );
                     await item.saveTx();
                     translated++;
+                    outcome = 'succeeded';
                     return translation;
+                    } catch (error) { outcome = 'failed'; throw error; }
+                    finally {
+                        if (outcome === 'failed') translationProgress.fail(`abstract:${item.id}`, false);
+                        else translationProgress.mark(`abstract:${item.id}`, outcome);
+                    }
                 }
             );
 
@@ -2517,7 +2597,7 @@ function createTitleTranslator(rootURI) {
             }
             log(lines.join("\n"));
 
-            showSilentNotification(
+            if (!pref('showTranslationProgress', true) && cancelToken === translationCancelGeneration) showSilentNotification(
                 window,
                 failures.length
                     ? "摘要翻译完成（部分失败）"
@@ -3430,6 +3510,8 @@ function createTitleTranslator(rootURI) {
         sidebarRowReorderGeneration++;
         restoreTranslateForZoteroInfoRows();
         pluginActive = false;
+        translationCancelGeneration++; progressCloseGeneration++;
+        progressPanel?.remove(); progressPanel = null;
         rss.stop();
         autoTranslateScheduleGeneration++;
         autoTranslatePendingIDs.clear();
@@ -3462,7 +3544,8 @@ function createTitleTranslator(rootURI) {
     return {
         backfillRSS: () => rss.scan(true),
         backfillLibrary: () => rss.scan(true, null, 'library'),
-        cancelRSS: () => rss.cancel(),
+        cancelRSS: cancelAllTranslations,
+        getTranslationProgress: () => translationProgress.snapshot(),
         resetRSSFailures: () => rss.resetFailures(),
         startup,
         shutdown,

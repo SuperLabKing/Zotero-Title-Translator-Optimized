@@ -67,6 +67,8 @@ def build() -> Path:
             "manifest.json",
             "bootstrap.js",
             "core.js",
+            "rss-backfill.js",
+            "translation-progress.js",
             "prefs.js",
             "content/preferences.xhtml",
             "content/preferences.js",

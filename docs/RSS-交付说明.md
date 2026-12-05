@@ -1,6 +1,8 @@
-# RSS 与文库补译版 0.3.12.2
+# RSS 与文库补译版 0.3.12.3
 
-安装包为 `dist/zotero-title-translator-0.3.12.2.xpi`。来源：上游 v0.3.12，commit `b6b8bff58e060fb0f0323a0ad15a19ad4cac6fd4`。
+安装包为 `dist/zotero-title-translator-0.3.12.3.xpi`。来源：上游 v0.3.12，commit `b6b8bff58e060fb0f0323a0ad15a19ad4cac6fd4`。
+
+有待译任务时，右下角显示不抢焦点的进度面板：已处理/待译总数、成功、失败、跳过、剩余；失败等待重试时会单独标注。多个批次共享总进度，完成或取消约 6 秒后收起。面板可直接取消当前翻译/补译，包括尚未开始的标题和摘要请求；在途返回结果不再写入，已保存译文不撤销。“设置 → 标题翻译 → 进度与完成通知”可控制面板开关。
 
 核心规则：未译标题翻译，已有译题跳过；自动补译不覆盖旧译题，RSS 刷新保留标题和摘要译文。需要主动更换译题时，继续使用原有“重新翻译标题（覆盖已有译题）”。
 
@@ -21,10 +23,12 @@
 可以在 Zotero“工具 → 插件 → 从文件安装插件”中选择 XPI。如果不希望占用鼠标键盘，可在退出 Zotero 后使用后台安装脚本；脚本会拒绝正在使用的配置目录，先备份插件和配置，再替换单个 XPI。它不启动、关闭或强杀正式 Zotero。
 
 ```powershell
-python scripts/install_local.py --profile "C:\path\to\Zotero\Profiles\your-profile" --enable-backfill
+python scripts/install_local.py --profile "C:\path\to\Zotero\Profiles\your-profile" --enable-backfill --show-progress
 ```
 
 请把示例路径换成实际配置目录。`--enable-backfill` 开启文库与 RSS 的全部保留条目补译，并把过时的 rssDailyLimit 标记设为 0；新版本完全忽略该旧限额。提供方、密钥、术语表和其他配置不变。脚本必须在仓库目录运行，或使用其绝对路径。安装后正常启动 Zotero，在“设置 → 标题翻译 → RSS 与文库自动补译”可控制开关、取消队列或重置失败记录。
+
+已启用补译的旧版用户升级时可仅传 `--show-progress`，只开启进度面板，保留既有补译开关、范围及其他配置。
 
 “分批大小”仅控制每批处理量，不是总量或每日限制。取消会清除待处理队列并阻止在途结果写入，无法撤回已发出的请求或已保存译文。失败累计最多 3 次后停止，可在排查服务问题后明确重置失败记录。
 
