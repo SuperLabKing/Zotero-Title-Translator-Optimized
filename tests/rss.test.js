@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { createRSSBackfill } = require('../rss-backfill');
 const { createTranslationProgress } = require('../translation-progress');
+const { createRequestDiagnostics } = require('../request-diagnostics');
 const core = require('../core');
 function fixture(id, days = 0, extra = '', title = `English paper ${id}`, libraryID = 2) {
     const fields = { title, extra, date: '1900-01-01' };
@@ -149,17 +150,28 @@ async function test() {
 
     // Exercise the actual upstream batch integration, including stale writes/cancel.
     let source = fs.readFileSync('bootstrap.js', 'utf8');
-    source = source.replace('backfillRSS: () => rss.scan(true),', 'test: { rss, scopeFromRows, scopeIsEditable, scopeMenuLabel, getScopeRegularItems, registerOfficialMenus, translateScope, classifyItems, executeTranslationBatch, processAutomaticTranslationQueue, queueAutomaticTranslation, setRequest: f => { requestTranslation = f; } }, backfillRSS: () => rss.scan(true),');
+    source = source.replace('backfillRSS: () => rss.scan(true),', 'test: { rss, enhanceHTTPError, postJSON, scopeFromRows, scopeIsEditable, scopeMenuLabel, getScopeRegularItems, registerOfficialMenus, translateScope, classifyItems, executeTranslationBatch, processAutomaticTranslationQueue, queueAutomaticTranslation, setRequest: f => { requestTranslation = f; } }, backfillRSS: () => rss.scan(true),');
     const ordinary = fixture(101, 0, '', 'Ordinary paper', 1);
     const integrationItems = [ordinary, fixture(102)];
     const integration = harness(integrationItems);
-    const context = { ZoteroTitleTranslatorCore: core, createRSSBackfill, createTranslationProgress, Services: { prompt: { confirm: () => true } },
+    const context = { ZoteroTitleTranslatorCore: core, createRSSBackfill, createTranslationProgress, createRequestDiagnostics, Services: { prompt: { confirm: () => true } },
         Zotero: { ...integration.Zotero, Prefs: { get: n => n.endsWith('sourceLanguageCode') ? 'en' : n.endsWith('autoTranslateOnAdd') ? true : n.endsWith('showCompletionNotification') || n.endsWith('libraryBackfillEnabled') ? false : undefined, set: () => {} },
             Promise: { delay: ms => ms === 0 ? Promise.resolve() : new Promise(() => {}) }, getMainWindow: () => null, getMainWindows: () => [], debug: () => {}, logError: e => { throw e; }, ItemTreeManager: { refreshColumns: () => {} } } };
     vm.createContext(context); vm.runInContext(source, context);
     context.ZoteroTitleTranslatorCore = core;
     const plugin = context.createTitleTranslator('file:///test/');
     const api = plugin.test;
+    const jsonXHR = {status: 401, response: {error: {message: 'mock authentication error'}}};
+    Object.defineProperty(jsonXHR, 'responseText', {get() {throw new Error('InvalidStateError');}});
+    const enhanced = api.enhanceHTTPError({status: 401, xmlhttp: jsonXHR});
+    assert.equal(enhanced.status, 401);
+    assert.ok(enhanced.message.includes('mock authentication error'));
+    let httpOptions;
+    context.Zotero.HTTP = {request: async (_method, _url, options) => {httpOptions = options; throw {status: 500, xmlhttp: jsonXHR};}};
+    await assert.rejects(api.postJSON('http://local.test', {}, {}, 60000), error => error.status === 500);
+    assert.equal(httpOptions.errorDelayMax, 0);
+    assert.equal(httpOptions.noRetryOnThrottle, true);
+
     let actualRequests = 0;
     api.setRequest(async () => { actualRequests++; return '集成测试译文'; });
     api.queueAutomaticTranslation([101, 101, 102]); await api.processAutomaticTranslationQueue();

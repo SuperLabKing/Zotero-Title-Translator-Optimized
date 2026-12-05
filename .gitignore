@@ -17,6 +17,7 @@ zotero-profile/
 *.sqlite
 *.sqlite-journal
 *.log
+title-translator-diagnostics.json*
 debug-output*
 ErrorReport*
 

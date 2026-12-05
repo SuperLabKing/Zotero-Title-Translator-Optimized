@@ -134,12 +134,13 @@
                     const permanent = status >= 400 && status < 500 && status !== 408 && status !== 429;
                     const retry = active && token === generation && enabledFor(work.item)
                         && a.pref('rssRetryEnabled', true) && f && f.attempts < 3 && !permanent;
-                    progress.fail(progressID(work.item), !!retry);
+                    progress.fail(progressID(work.item), !!retry, error?.zttDiagnostic?.summary || '');
                 } else progress.mark(progressID(work.item), outcome);
             }
             let results;
             try { results = await a.run(classified, {
                 rss: true,
+                requestMode: work => modes.get(work.item.id) ? 'manual-backfill' : 'automatic-backfill',
                 onItemResult: report,
                 valid: ({ item, title }) => active && token === generation && (modes.get(item.id) || enabledFor(item))
                     && eligible(item, modes.get(item.id)) && titleOf(item) === title,

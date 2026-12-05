@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.3', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.4', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -121,9 +121,20 @@ async function run() {
         await wait(async () => await count() === beforeCancel + 1);
         await Zotero.Promise.delay(1000);
         check('HTTP failure leaves source intact', !/titleTranslation:/.test(eleventh.getField('extra')));
+        check('progress shows actual failure reason', Zotero.ZoteroTitleTranslator.getTranslationProgress().lastError.includes('500'));
         await Zotero.ZoteroTitleTranslator.backfillRSS();
         await wait(() => /titleTranslation:/.test(eleventh.getField('extra')));
         check('manual finite retry succeeds', await count() === beforeCancel + 2);
+        await Zotero.ZoteroTitleTranslator.flushRequestDiagnostics();
+        const diagnostics = Zotero.ZoteroTitleTranslator.getRequestDiagnostics();
+        const failed = diagnostics.failures.find(e => e.status === 500);
+        check('diagnostics classify actual HTTP error and manual mode', failed?.category === 'server' && failed.mode === 'manual-backfill', failed);
+        check('diagnostics correlate failed and successful title without storing text', /^[a-f0-9]{64}$/.test(failed.inputFingerprint)
+            && diagnostics.events.some(e => e.outcome === 'success' && e.inputFingerprint === failed.inputFingerprint)
+            && !JSON.stringify(diagnostics).includes(eleventh.getField('title')));
+        const disk = await IOUtils.readJSON(PathUtils.join(Services.dirsvc.get('ProfD', Components.interfaces.nsIFile).path, 'title-translator-diagnostics.json'));
+        check('bounded diagnostics written only to isolated profile', disk.schemaVersion === 1 && disk.failures.some(e => e.status === 500));
+
     } finally { pluginScope.Services = oldServices; }
     const normal = new Zotero.Item('journalArticle'); normal.setField('title', 'Ordinary import fixture'); await normal.saveTx();
     await wait(() => /titleTranslation:/.test(normal.getField('extra')));

@@ -1,0 +1,201 @@
+{
+  "version": "10.0.8",
+  "checks": [
+    {
+      "name": "installed custom XPI",
+      "passed": true,
+      "detail": "0.3.12.4"
+    },
+    {
+      "name": "feed fixture creation",
+      "passed": true,
+      "detail": 6
+    },
+    {
+      "name": "live auto progress shows the full queue without taking focus",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "completed auto progress matches saved translations",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "startup: new/day-3 publication and receipt-day-7/day-30",
+      "passed": true,
+      "detail": 4
+    },
+    {
+      "name": "Chinese and existing translations skipped",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "refresh preserves title and abstract translations",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "refresh does not duplicate API requests",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "RSS metadata flag untouched",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "manual refresh new item auto translation",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "refresh completion backfill without add trigger",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "scheduled refresh implementation and event dedup",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "disabled master prevents automatic requests",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "manual button with master disabled",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "progress panel cancel button cancels the queue",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "cancel queued requests",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "HTTP failure leaves source intact",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "progress shows actual failure reason",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "manual finite retry succeeds",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "diagnostics classify actual HTTP error and manual mode",
+      "passed": true,
+      "detail": {
+        "sequence": 9,
+        "at": "2026-12-05T08:10:31.302Z",
+        "provider": "custom",
+        "mode": "manual-backfill",
+        "kind": "title",
+        "inputFingerprint": "63503d6911d142a5bfdb84e91bfb0e55a5533fb1e7abab0778cb8818b46fe263",
+        "timeoutMs": 60000,
+        "activeAtStart": 1,
+        "durationMs": 11,
+        "outcome": "failure",
+        "status": 500,
+        "category": "server",
+        "summary": "服务端错误（HTTP 500）"
+      }
+    },
+    {
+      "name": "diagnostics correlate failed and successful title without storing text",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "bounded diagnostics written only to isolated profile",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary import automation preserved",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary history progress total spans all batches",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "multi-batch progress reaches completion",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary history across automatic batches, ignoring old daily limit 2",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "existing ordinary translation preserved",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "new ordinary title uses one shared queue with old auto enabled",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary modify event catches late metadata",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "left-tree menu visible: 翻译此分类中的未翻译标题（含子分类）",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "collection command includes descendants, deduplicates and excludes outside items",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "left-tree menu visible: 翻译此订阅中的未翻译标题",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "subscription command translates only the right-clicked feed",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "left-tree menu visible: 翻译全部 RSS 订阅中的未翻译标题",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "subscriptions header command translates all feed candidates",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "original item translate and force-retranslate menus retained",
+      "passed": true,
+      "detail": null
+    }
+  ],
+  "passed": true,
+  "calls": 24
+}

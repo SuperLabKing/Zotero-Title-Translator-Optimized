@@ -17,6 +17,7 @@ async function startup({ id, version, rootURI }, reason) {
     ZoteroTitleTranslatorCore = ZTTGlobal.ZoteroTitleTranslatorCore;
     Services.scriptloader.loadSubScript(rootURI + "rss-backfill.js", ZTTGlobal);
     Services.scriptloader.loadSubScript(rootURI + "translation-progress.js", ZTTGlobal);
+    Services.scriptloader.loadSubScript(rootURI + "request-diagnostics.js", ZTTGlobal);
 
     ZoteroTitleTranslator = createTitleTranslator(rootURI);
     Zotero.ZoteroTitleTranslator = ZoteroTitleTranslator;
@@ -80,6 +81,10 @@ function createTitleTranslator(rootURI) {
     let translationCancelGeneration = 0;
     let progressPanel = null, progressCloseGeneration = 0;
     const translationProgress = ZTTGlobal.createTranslationProgress(renderTranslationProgress);
+    const requestDiagnostics = ZTTGlobal.createRequestDiagnostics({write: value => {
+        const path = PathUtils.join(Services.dirsvc.get('ProfD', Components.interfaces.nsIFile).path, 'title-translator-diagnostics.json');
+        return IOUtils.writeJSON(path, value, {tmpPath: path + '.tmp'});
+    }});
     const rss = ZTTGlobal.createRSSBackfill({
         Zotero, core: ZoteroTitleTranslatorCore, pref, setPref,
         delay: ms => Zotero.Promise.delay(ms),
@@ -196,7 +201,8 @@ function createTitleTranslator(rootURI) {
         node('bar').max = Math.max(1, state.total); node('bar').value = state.done;
         node('detail').textContent = `已处理 ${state.done} / ${state.total}；剩余 ${state.remaining}`;
         node('counts').textContent = `成功 ${state.success}；失败 ${state.failed}；跳过 ${state.skipped}`;
-        node('retry').textContent = state.retrying ? `等待重试 ${state.retrying}；失败请求累计 ${state.failedRequests}` : '';
+        node('retry').textContent = [state.retrying ? `等待重试 ${state.retrying}；失败请求累计 ${state.failedRequests}` : '',
+            state.lastError ? `最近失败：${state.lastError}` : ''].filter(Boolean).join('；');
         node('cancel').textContent = state.phase === 'running' ? '取消' : '关闭';
         if (state.phase !== 'running') Zotero.Promise.delay(6000).then(() => {
             if (generation === progressCloseGeneration) { progressPanel?.remove(); progressPanel = null; }
@@ -1408,15 +1414,21 @@ function createTitleTranslator(rootURI) {
     }
 
     function responseTextFromError(error) {
-        const candidates = [
-            error?.responseText,
-            error?.xmlhttp?.responseText,
-            error?.xmlHttpRequest?.responseText,
-            error?.response?.data,
-            error?.response
+        // responseText throws InvalidStateError when responseType is "json".
+        // Read each field independently so error reporting preserves HTTP status.
+        const readers = [
+            () => error?.responseText,
+            () => error?.xmlhttp?.responseText,
+            () => error?.xmlhttp?.response,
+            () => error?.xmlHttpRequest?.responseText,
+            () => error?.xmlHttpRequest?.response,
+            () => error?.response?.data,
+            () => error?.response
         ];
 
-        for (const candidate of candidates) {
+        for (const read of readers) {
+            let candidate;
+            try { candidate = read(); } catch (_) { continue; }
             if (typeof candidate === "string" && candidate.trim()) {
                 return candidate.trim();
             }
@@ -1663,7 +1675,10 @@ function createTitleTranslator(rootURI) {
                     headers || {}
                 ),
                 responseType: "json",
-                timeout: timeoutMs
+                timeout: timeoutMs,
+                // Keep retry ownership in the plugin, including Retry-After responses.
+                errorDelayMax: 0,
+                noRetryOnThrottle: true
             });
             return parseJSONResponse(xhr);
         }
@@ -1737,7 +1752,9 @@ function createTitleTranslator(rootURI) {
                 try {
                     const xhr = await Zotero.HTTP.request("GET", url, {
                         responseType: "json",
-                        timeout: timeoutMs
+                        timeout: timeoutMs,
+                        errorDelayMax: 0,
+                        noRetryOnThrottle: true
                     });
                     return ZoteroTitleTranslatorCore
                         .extractMyMemoryTranslation(
@@ -1974,7 +1991,8 @@ function createTitleTranslator(rootURI) {
     async function requestTranslation(
         text,
         contentKind = "title",
-        retryLimit
+        retryLimit,
+        mode = 'manual-title'
     ) {
         const provider = currentProvider();
         const terminologyEntries =
@@ -1982,14 +2000,21 @@ function createTitleTranslator(rootURI) {
                 text,
                 configuredTerminologyEntries()
             );
+        let fingerprint = '';
+        try {
+            const hash = await ZTTGlobal.crypto.subtle.digest('SHA-256', new ZTTGlobal.TextEncoder().encode(text));
+            fingerprint = Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, '0')).join('');
+        } catch (_) {}
+        try {
         const translation = await withProviderRetry(
             provider,
-            () => requestTranslationOnce(
+            () => requestDiagnostics.trace({provider, mode, kind: contentKind, inputFingerprint: fingerprint,
+                timeoutMs: Math.max(5000, Number(pref('timeoutMs', 60000)) || 60000)}, () => requestTranslationOnce(
                 text,
                 provider,
                 terminologyEntries,
                 contentKind
-            ),
+            )),
             retryLimit
         );
         return ZoteroTitleTranslatorCore.applyTerminology(
@@ -1997,6 +2022,13 @@ function createTitleTranslator(rootURI) {
             translation,
             terminologyEntries
         );
+        } catch (error) {
+            let cause = error;
+            for (let i = 0; cause && i < 4; i++, cause = cause.originalError) {
+                if (cause.zttDiagnostic) {try {error.zttDiagnostic = cause.zttDiagnostic;} catch (_) {} break;}
+            }
+            throw error;
+        }
     }
 
     async function mapLimit(values, limit, worker) {
@@ -2285,7 +2317,8 @@ function createTitleTranslator(rootURI) {
                 await executeTranslationBatch(
                     Zotero.getMainWindow(),
                     titleClassified,
-                    `自动翻译 ${titleClassified.workItems.length} 个新导入条目的标题`
+                    `自动翻译 ${titleClassified.workItems.length} 个新导入条目的标题`,
+                    {automatic: true}
                 );
             }
 
@@ -2293,7 +2326,8 @@ function createTitleTranslator(rootURI) {
                 await executeAbstractTranslationBatch(
                     Zotero.getMainWindow(),
                     abstractClassified,
-                    `自动翻译 ${abstractClassified.workItems.length} 个新导入条目的摘要`
+                    `自动翻译 ${abstractClassified.workItems.length} 个新导入条目的摘要`,
+                    {automatic: true}
                 );
             }
         }
@@ -2402,7 +2436,8 @@ function createTitleTranslator(rootURI) {
                     if (options.valid && !options.valid(work)) return null;
                     if (options.beforeRequest && !await options.beforeRequest(work)) return null;
                     if (!options.rss) translationProgress.mark(`title:${item.id}`, 'running');
-                    const translation = await requestTranslation(title, "title", options.rss ? 0 : undefined);
+                    const translation = await requestTranslation(title, "title", options.rss ? 0 : undefined,
+                        options.requestMode ? options.requestMode(work) : options.automatic ? 'automatic-import' : 'manual-title');
                     // Recheck after HTTP: a user may edit/delete/translate the item meanwhile.
                     if (!pluginActive || cancelToken !== translationCancelGeneration) return null;
                     if (options.valid && !options.valid(work)) return null;
@@ -2421,7 +2456,7 @@ function createTitleTranslator(rootURI) {
                     } catch (caught) { outcome = 'failed'; error = caught; throw caught; }
                     finally {
                         if (options.onItemResult) { try { options.onItemResult(work, outcome, error); } catch (_) {} }
-                        else if (outcome === 'failed') translationProgress.fail(`title:${item.id}`, false);
+                        else if (outcome === 'failed') translationProgress.fail(`title:${item.id}`, false, error?.zttDiagnostic?.summary || '');
                         else translationProgress.mark(`title:${item.id}`, outcome);
                     }
                 }
@@ -2497,7 +2532,8 @@ function createTitleTranslator(rootURI) {
     async function executeAbstractTranslationBatch(
         window,
         classified,
-        scopeLabel
+        scopeLabel,
+        options = {}
     ) {
         const {
             workItems,
@@ -2537,13 +2573,13 @@ function createTitleTranslator(rootURI) {
                 workItems,
                 concurrency,
                 async ({ item, abstractText }) => {
-                    let outcome = 'skipped';
+                    let outcome = 'skipped', failure;
                     try {
                     if (!pluginActive || cancelToken !== translationCancelGeneration) return null;
                     translationProgress.mark(`abstract:${item.id}`, 'running');
                     const translation = await requestTranslation(
                         abstractText,
-                        "abstract"
+                        "abstract", undefined, options.automatic ? 'automatic-import' : 'manual-abstract'
                     );
                     if (!pluginActive || cancelToken !== translationCancelGeneration) return null;
                     const oldExtra = item.getField("extra") || "";
@@ -2559,9 +2595,9 @@ function createTitleTranslator(rootURI) {
                     translated++;
                     outcome = 'succeeded';
                     return translation;
-                    } catch (error) { outcome = 'failed'; throw error; }
+                    } catch (error) { outcome = 'failed'; failure = error; throw error; }
                     finally {
-                        if (outcome === 'failed') translationProgress.fail(`abstract:${item.id}`, false);
+                        if (outcome === 'failed') translationProgress.fail(`abstract:${item.id}`, false, failure?.zttDiagnostic?.summary || '');
                         else translationProgress.mark(`abstract:${item.id}`, outcome);
                     }
                 }
@@ -3546,6 +3582,8 @@ function createTitleTranslator(rootURI) {
         backfillLibrary: () => rss.scan(true, null, 'library'),
         cancelRSS: cancelAllTranslations,
         getTranslationProgress: () => translationProgress.snapshot(),
+        getRequestDiagnostics: () => requestDiagnostics.snapshot(),
+        flushRequestDiagnostics: () => requestDiagnostics.flush(),
         resetRSSFailures: () => rss.resetFailures(),
         startup,
         shutdown,
