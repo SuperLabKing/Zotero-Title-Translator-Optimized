@@ -15,10 +15,16 @@ async function startup({ id, version, rootURI }, reason) {
 
     Services.scriptloader.loadSubScript(rootURI + "core.js", ZTTGlobal);
     ZoteroTitleTranslatorCore = ZTTGlobal.ZoteroTitleTranslatorCore;
+    Services.scriptloader.loadSubScript(rootURI + "rss-backfill.js", ZTTGlobal);
 
     ZoteroTitleTranslator = createTitleTranslator(rootURI);
     Zotero.ZoteroTitleTranslator = ZoteroTitleTranslator;
     await ZoteroTitleTranslator.startup();
+
+    // Private same-ID replacement: do not let global update fallback replace it.
+    const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    const addon = await AddonManager.getAddonByID(ZTT_PLUGIN_ID);
+    if (addon) addon.applyBackgroundUpdates = AddonManager.AUTOUPDATE_DISABLE;
 
     for (const window of Zotero.getMainWindows()) {
         await ZoteroTitleTranslator.onMainWindowLoad(window);
@@ -70,6 +76,23 @@ function createTitleTranslator(rootURI) {
     let autoTranslateScheduleGeneration = 0;
     let lastAutoTranslateConfigError = "";
     const autoTranslatePendingIDs = new Set();
+    const rss = ZTTGlobal.createRSSBackfill({
+        Zotero, core: ZoteroTitleTranslatorCore, pref, setPref,
+        delay: ms => Zotero.Promise.delay(ms),
+        classify: classifyItems, busy: () => busy,
+        configurationError: translationConfigurationError,
+        wake: () => queueAutomaticTranslation([]),
+        run: (classified, options) => executeTranslationBatch(
+            Zotero.getMainWindow(), classified, "RSS 历史及新增条目补译", options
+        ),
+        confirm: (count, cap) => Services.prompt.confirm(
+            Zotero.getMainWindow(), "补译 RSS 标题",
+            `符合条件 ${count} 条，本次最多翻译 ${cap} 条，将调用当前翻译服务。继续？`
+        ),
+        confirmReset: count => Services.prompt.confirm(Zotero.getMainWindow(), "重置 RSS 失败记录",
+            `将重置 ${count} 条失败记录，允许后续再次尝试。每日已用额度不变，不会立即发送请求。继续？`),
+        notice: text => showSilentNotification(Zotero.getMainWindow(), "RSS 标题补译", [text])
+    });
     let pdf2zhHookOwner = null;
     let pdf2zhOriginalOnDialogEvents = null;
     let pdf2zhWrappedOnDialogEvents = null;
@@ -1391,8 +1414,8 @@ function createTitleTranslator(rootURI) {
         return Math.min(60000, 5000 * (2 ** attempt));
     }
 
-    async function withProviderRetry(provider, operation) {
-        const maxRetries = provider === "qwen" ? 4 : 2;
+    async function withProviderRetry(provider, operation, retryLimit) {
+        const maxRetries = retryLimit ?? (provider === "qwen" ? 4 : 2);
 
         for (let attempt = 0; ; attempt++) {
             await waitForProviderRateSlot(provider);
@@ -1884,7 +1907,8 @@ function createTitleTranslator(rootURI) {
 
     async function requestTranslation(
         text,
-        contentKind = "title"
+        contentKind = "title",
+        retryLimit
     ) {
         const provider = currentProvider();
         const terminologyEntries =
@@ -1899,7 +1923,8 @@ function createTitleTranslator(rootURI) {
                 provider,
                 terminologyEntries,
                 contentKind
-            )
+            ),
+            retryLimit
         );
         return ZoteroTitleTranslatorCore.applyTerminology(
             text,
@@ -2084,7 +2109,7 @@ function createTitleTranslator(rootURI) {
     }
 
     function queueAutomaticTranslation(ids) {
-        if (!pluginActive || !autoTranslateEnabled()) {
+        if (!pluginActive || (!autoTranslateEnabled() && !rss.hasWork())) {
             return;
         }
 
@@ -2095,7 +2120,7 @@ function createTitleTranslator(rootURI) {
             }
         }
 
-        if (!autoTranslatePendingIDs.size) {
+        if (!autoTranslatePendingIDs.size && !rss.hasWork()) {
             return;
         }
 
@@ -2116,15 +2141,15 @@ function createTitleTranslator(rootURI) {
     function schedulePendingAutomaticTranslation() {
         if (
             pluginActive
-            && autoTranslateEnabled()
-            && autoTranslatePendingIDs.size
+            && (autoTranslateEnabled() || rss.hasWork())
+            && (autoTranslatePendingIDs.size || rss.hasWork())
         ) {
             queueAutomaticTranslation([]);
         }
     }
 
     async function processAutomaticTranslationQueue() {
-        if (!pluginActive || !autoTranslateEnabled()) {
+        if (!pluginActive || (!autoTranslateEnabled() && !rss.hasWork())) {
             autoTranslatePendingIDs.clear();
             return;
         }
@@ -2136,7 +2161,7 @@ function createTitleTranslator(rootURI) {
 
         const ids = Array.from(autoTranslatePendingIDs);
         autoTranslatePendingIDs.clear();
-        if (!ids.length) {
+        if (!ids.length && !rss.hasWork()) {
             return;
         }
 
@@ -2175,7 +2200,7 @@ function createTitleTranslator(rootURI) {
             const loaded = await Zotero.Items.getAsync(ids);
             const items = (
                 Array.isArray(loaded) ? loaded : [loaded]
-            ).filter(isEditableRegularItem);
+            ).filter(item => isEditableRegularItem(item) && !rss.isFeed(item));
 
             if (!items.length) {
                 return;
@@ -2208,8 +2233,12 @@ function createTitleTranslator(rootURI) {
             logError(error);
         }
         finally {
-            autoTranslateRunning = false;
-            schedulePendingAutomaticTranslation();
+            try { if (pluginActive) await rss.drain(); }
+            catch (_) { log("RSS 补译执行失败；可手动重试。"); }
+            finally {
+                autoTranslateRunning = false;
+                schedulePendingAutomaticTranslation();
+            }
         }
     }
 
@@ -2257,7 +2286,8 @@ function createTitleTranslator(rootURI) {
     async function executeTranslationBatch(
         window,
         classified,
-        scopeLabel
+        scopeLabel,
+        options = {}
     ) {
         const {
             workItems,
@@ -2294,8 +2324,13 @@ function createTitleTranslator(rootURI) {
             const results = await mapLimit(
                 workItems,
                 concurrency,
-                async ({ item, title }) => {
-                    const translation = await requestTranslation(title);
+                async (work) => {
+                    const { item, title } = work;
+                    if (options.valid && !options.valid(work)) return null;
+                    if (options.beforeRequest && !await options.beforeRequest(work)) return null;
+                    const translation = await requestTranslation(title, "title", options.rss ? 0 : undefined);
+                    // Recheck after HTTP: a user may edit/delete/translate the item meanwhile.
+                    if (options.valid && !options.valid(work)) return null;
                     const oldExtra = item.getField("extra") || "";
                     item.setField(
                         "extra",
@@ -2314,12 +2349,12 @@ function createTitleTranslator(rootURI) {
                 if (result.status !== "rejected") return;
 
                 const title = workItems[index].title;
-                const reason =
+                const reason = options.rss ? "RSS 请求失败（已限制重试次数）" :
                     result.reason?.message
                     || result.reason?.toString?.()
                     || "未知错误";
                 failures.push(`• ${title}\n  ${reason}`);
-                logError(result.reason);
+                if (!options.rss) logError(result.reason);
             });
 
             Zotero.ItemTreeManager.refreshColumns();
@@ -2369,6 +2404,7 @@ function createTitleTranslator(rootURI) {
                     : "标题翻译完成",
                 notificationLines
             );
+            return results;
         }
         finally {
             busy = false;
@@ -3393,6 +3429,7 @@ function createTitleTranslator(rootURI) {
 
         registerOfficialMenus();
         registerAutomaticTranslationObserver();
+        rss.start();
         schedulePdf2zhBridgeHook().catch(logError);
         scheduleSidebarTranslationRowReorder().catch(logError);
         Zotero.Promise.delay(1000)
@@ -3410,6 +3447,7 @@ function createTitleTranslator(rootURI) {
         sidebarRowReorderGeneration++;
         restoreTranslateForZoteroInfoRows();
         pluginActive = false;
+        rss.stop();
         autoTranslateScheduleGeneration++;
         autoTranslatePendingIDs.clear();
         unregisterAutomaticTranslationObserver();
@@ -3439,6 +3477,9 @@ function createTitleTranslator(rootURI) {
     }
 
     return {
+        backfillRSS: () => rss.scan(true),
+        cancelRSS: () => rss.cancel(),
+        resetRSSFailures: () => rss.resetFailures(),
         startup,
         shutdown,
         onMainWindowLoad,

@@ -33,6 +33,8 @@ def sha256(path: Path) -> str:
 def build_update_manifest(xpi_path: Path, tag: str | None = None) -> dict:
     manifest = load_manifest()
     version = str(manifest["version"])
+    if version.count('.') == 3:
+        raise ValueError("Private custom build: public update manifest generation is disabled")
     expected_tag = f"v{version}"
     if tag and tag != expected_tag:
         raise ValueError(f"Tag {tag!r} does not match manifest version {version!r}")

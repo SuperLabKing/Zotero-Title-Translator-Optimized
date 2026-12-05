@@ -1,0 +1,1 @@
+{"version":"10.0.8","checks":[{"name":"installed custom XPI","passed":true,"detail":"0.3.12.1"},{"name":"full Zotero restart startup backfill","passed":true,"detail":null}],"passed":true,"calls":12}

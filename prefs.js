@@ -89,3 +89,14 @@ pref("extensions.zotero.titleTranslator.completionNotificationSeconds", 6);
 pref("extensions.zotero.titleTranslator.concurrency", 2);
 pref("extensions.zotero.titleTranslator.timeoutMs", 60000);
 pref("extensions.zotero.titleTranslator.skipChinese", true);
+
+// RSS uses the same provider and title storage. All retained items; receipt-time ranges.
+pref("extensions.zotero.titleTranslator.rssBackfillEnabled", true);
+pref("extensions.zotero.titleTranslator.rssNewItems", true);
+pref("extensions.zotero.titleTranslator.rssOnStartup", true);
+pref("extensions.zotero.titleTranslator.rssAfterRefresh", true);
+pref("extensions.zotero.titleTranslator.rssRetryEnabled", true);
+pref("extensions.zotero.titleTranslator.rssRangeDays", 0);
+pref("extensions.zotero.titleTranslator.rssBatchLimit", 20);
+pref("extensions.zotero.titleTranslator.rssDailyLimit", 20);
+pref("extensions.zotero.titleTranslator.rssLedger", "{}");

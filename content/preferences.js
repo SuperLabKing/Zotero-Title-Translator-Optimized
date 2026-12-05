@@ -574,6 +574,9 @@
 
     function init() {
         const found = [
+            bindButton("ztt-rss-now", () => Zotero.ZoteroTitleTranslator.backfillRSS()),
+            bindButton("ztt-rss-cancel", () => Zotero.ZoteroTitleTranslator.cancelRSS()),
+            bindButton("ztt-rss-reset", () => Zotero.ZoteroTitleTranslator.resetRSSFailures()),
             bindButton(
                 "ztt-import-terminology",
                 () => importTerminologyFiles()

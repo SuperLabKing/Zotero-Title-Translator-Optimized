@@ -14,11 +14,11 @@ assert.strictEqual(
     manifest.homepage_url,
     "https://github.com/zhouyi654/zotero-title-translator"
 );
-assert.ok(
-    manifest.applications.zotero.update_url.includes(
-        "/releases/latest/download/updates.json"
-    )
-);
+if (manifest.version.split('.').length === 4) {
+    assert.equal(manifest.applications.zotero.update_url, 'https://updates.invalid/zotero-title-translator/updates.json');
+} else {
+    assert.ok(manifest.applications.zotero.update_url.includes('/releases/latest/download/updates.json'));
+}
 
 assert.ok(bootstrap.includes("providerMinIntervalMs"));
 assert.ok(bootstrap.includes("withProviderRetry"));

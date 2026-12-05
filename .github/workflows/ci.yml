@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, custom/rss-backfill]
   pull_request:
   workflow_dispatch:
 
@@ -38,12 +38,14 @@ jobs:
         run: npm run build
 
       - name: Generate update manifest
+        if: github.repository == 'zhouyi654/zotero-title-translator'
         run: npm run release:manifest
 
       - name: Verify release artifacts
         run: npm run release:verify
 
       - name: Upload verified XPI
+        if: github.repository == 'zhouyi654/zotero-title-translator'
         uses: actions/upload-artifact@v7
         with:
           name: zotero-title-translator-xpi

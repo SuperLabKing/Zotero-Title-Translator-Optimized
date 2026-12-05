@@ -1,5 +1,7 @@
 # Zotero 标题翻译
 
+RSS 补译版：`0.3.12.1`。安装、限额、回退及验证状态见 [RSS 交付说明](docs/RSS-交付说明.md)。构建使用保留域更新地址并关闭自动更新，保留插件 ID 和全部现有配置。源码按用户授权同步到 [自有仓库](https://github.com/SuperLabKing/Zotero-Title-Translator-Optimized)，不向上游提交；未创建 GitHub Release。
+
 [English](README_EN.md) | 中文
 
 [![CI](https://github.com/zhouyi654/zotero-title-translator/actions/workflows/ci.yml/badge.svg)](https://github.com/zhouyi654/zotero-title-translator/actions/workflows/ci.yml)

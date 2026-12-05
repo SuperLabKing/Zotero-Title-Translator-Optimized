@@ -32,7 +32,7 @@ def check_metadata(tag: str | None) -> str:
     package = load_json(ROOT / "package.json")
 
     version = str(manifest.get("version", "")).strip()
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+|[-+][0-9A-Za-z.-]+)?", version):
         fail(f"Invalid manifest version: {version!r}")
     if str(package.get("version", "")).strip() != version:
         fail("manifest.json and package.json versions differ")
@@ -42,7 +42,10 @@ def check_metadata(tag: str | None) -> str:
         fail("Unexpected Zotero add-on id")
     if manifest.get("homepage_url") != EXPECTED_HOMEPAGE:
         fail("Unexpected homepage_url")
-    if zotero.get("update_url") != EXPECTED_UPDATE_URL:
+    if version.count('.') == 3:
+        if zotero.get('update_url') != 'https://updates.invalid/zotero-title-translator/updates.json':
+            fail('Private builds must use the reserved, non-public update host')
+    elif zotero.get("update_url") != EXPECTED_UPDATE_URL:
         fail("Unexpected update_url")
 
     strict_min = str(zotero.get("strict_min_version", ""))
@@ -86,8 +89,6 @@ def check_dist(version: str) -> None:
     updates = DIST / "updates.json"
     if not xpi.is_file():
         fail(f"Built XPI not found: {xpi}")
-    if not updates.is_file():
-        fail(f"Update manifest not found: {updates}")
 
     with zipfile.ZipFile(xpi, "r") as archive:
         if archive.testzip() is not None:
@@ -98,6 +99,17 @@ def check_dist(version: str) -> None:
             raise ValueError("XPI does not contain manifest.json") from exc
         if str(embedded.get("version")) != version:
             fail("XPI manifest version differs from repository version")
+        if version.count('.') == 3:
+            if embedded != load_json(ROOT / 'manifest.json'):
+                fail('Custom XPI manifest differs from source')
+            if 'rss-backfill.js' not in archive.namelist():
+                fail('Custom XPI is missing RSS module')
+            if updates.exists():
+                fail('Custom build must not contain a public updates.json')
+            return
+
+    if not updates.is_file():
+        fail(f"Update manifest not found: {updates}")
 
     update_payload = load_json(updates)
     addon = update_payload.get("addons", {}).get(EXPECTED_ADDON_ID, {})
@@ -144,7 +156,7 @@ def main() -> int:
 
     print(f"Release metadata check passed for v{version}.")
     if args.dist:
-        print("Built XPI and updates.json check passed.")
+        print("Custom XPI and update isolation check passed." if version.count('.') == 3 else "Built XPI and updates.json check passed.")
     return 0
 
 

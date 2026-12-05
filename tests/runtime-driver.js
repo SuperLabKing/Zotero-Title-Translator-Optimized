@@ -1,0 +1,118 @@
+/* Loaded only as a separate test add-on in an isolated, credential-free profile. */
+var testTask;
+async function startup() {
+    testTask = run().catch(async error => {
+        await IOUtils.writeJSON(Zotero.Prefs.get('extensions.zttTest.output', true), { passed: false, error: String(error), stack: error.stack });
+    });
+}
+function shutdown() {}
+function install() {}
+function uninstall() {}
+async function run() {
+    await Zotero.initializationPromise;
+    const output = Zotero.Prefs.get('extensions.zttTest.output', true);
+    await IOUtils.writeJSON(output, { stage: 'initialized', version: Zotero.version });
+    const prefix = 'extensions.zotero.titleTranslator.';
+    const set = (name, value) => Zotero.Prefs.set(prefix + name, value, true);
+    const base = Zotero.Prefs.get('extensions.zttTest.base', true);
+    const report = { version: Zotero.version, checks: [] };
+    const check = (name, ok, detail = null) => {
+        report.checks.push({ name, passed: !!ok, detail });
+        if (!ok) throw new Error(name + ': ' + JSON.stringify(detail));
+    };
+    const wait = async predicate => {
+        for (let i = 0; i < 160; i++) { if (await predicate()) return; await Zotero.Promise.delay(250); }
+        throw new Error('Timed out waiting for translation');
+    };
+    const state = async changes => JSON.parse((await Zotero.HTTP.request(changes ? 'POST' : 'GET', base + '/control', changes ? { body: JSON.stringify(changes), headers: { 'Content-Type': 'application/json' } } : {})).responseText);
+    const count = async () => (await state()).calls;
+    await wait(() => Zotero.ZoteroTitleTranslator);
+    const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+    const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
+    check('installed custom XPI', addon.version === '0.3.12.1', addon.version);
+    set('showCompletionNotification', false);
+    const feeds = Zotero.Feeds.getAll();
+    if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
+        const items = await Zotero.Items.getAll(feeds[0].id, true, false);
+        await Zotero.Items.loadDataTypes(items, ['itemData']);
+        const last = items.find(i => i.getField('title').includes('restart-fixture'));
+        await wait(() => /titleTranslation:/.test(last.getField('extra')));
+        check('full Zotero restart startup backfill', true);
+        report.passed = true; report.calls = await count();
+        await IOUtils.writeJSON(output, report);
+        return;
+    }
+    set('provider', 'custom'); set('customBaseURL', base + '/v1'); set('customModel', 'mock');
+    set('sourceLanguageCode', 'en'); set('rssBackfillEnabled', false);
+    set('rssDailyLimit', 100); set('rssBatchLimit', 20); set('autoTranslateOnAdd', true);
+    set('autoTranslateDelaySeconds', 1);
+    const feed = new Zotero.Feed({ name: 'RSS isolated test', url: base + '/feed', refreshInterval: 1440, cleanupReadAfter: 365, cleanupUnreadAfter: 365 });
+    await feed.saveTx(); await feed.updateFeed();
+    let items = await Zotero.Items.getAll(feed.id, true, false);
+    const find = n => items.find(i => i.getField('title').includes(`fixture-${n} `));
+    check('feed fixture creation', items.length === 6, items.length);
+    for (const n of [3, 4]) { find(n).setField('dateAdded', Zotero.Date.dateToSQL(new Date(Date.now() - (n === 3 ? 7 : 30) * 86400000), true)); await find(n).saveTx(); }
+    find(5).setField('extra', 'titleTranslation: 原有标题译文\nabstractTranslation: 原有摘要译文\nDOI: 10/local'); await find(5).saveTx();
+    set('rssBackfillEnabled', true);
+    await addon.disable(); await addon.enable(); await wait(() => Zotero.ZoteroTitleTranslator);
+    await wait(() => [1, 2, 3, 4].every(n => /titleTranslation:/.test(find(n).getField('extra'))));
+    check('startup: new/day-3 publication and receipt-day-7/day-30', await count() === 4, await count());
+    check('Chinese and existing translations skipped', !/titleTranslation:/.test(find(6).getField('extra')) && find(5).getField('extra').includes('原有标题译文'));
+    const beforeRefresh = await count(); await feed.updateFeed(); await Zotero.Promise.delay(5000);
+    check('refresh preserves title and abstract translations', find(5).getField('extra').includes('原有标题译文') && find(5).getField('extra').includes('原有摘要译文'));
+    check('refresh does not duplicate API requests', await count() === beforeRefresh);
+    check('RSS metadata flag untouched', !find(5).isTranslated);
+    async function add(n, automatic = true) {
+        set('rssBackfillEnabled', automatic);
+        await state({ total: n }); await feed.updateFeed();
+        items = await Zotero.Items.getAll(feed.id, true, false);
+        return find(n);
+    }
+    const seventh = await add(7);
+    await wait(() => /titleTranslation:/.test(seventh.getField('extra')));
+    check('manual refresh new item auto translation', await count() === beforeRefresh + 1);
+    set('rssNewItems', false);
+    const eighth = await add(8);
+    await wait(() => /titleTranslation:/.test(eighth.getField('extra')));
+    check('refresh completion backfill without add trigger', await count() === beforeRefresh + 2);
+    set('rssNewItems', true);
+    await state({ total: 9 }); await feed._updateFeed(); items = await Zotero.Items.getAll(feed.id, true, false);
+    await wait(() => /titleTranslation:/.test(find(9).getField('extra')));
+    check('scheduled refresh implementation and event dedup', await count() === beforeRefresh + 3);
+    const tenth = await add(10, false);
+    await Zotero.Promise.delay(2000); const beforeManual = await count();
+    check('disabled master prevents automatic requests', !/titleTranslation:/.test(tenth.getField('extra')));
+    const pluginScope = Components.utils.getGlobalForObject(Zotero.ZoteroTitleTranslator.backfillRSS);
+    const oldServices = pluginScope.Services;
+    pluginScope.Services = new Proxy(oldServices, { get(target, property) {
+        if (property === 'prompt') return { confirm: () => true };
+        return target[property];
+    } });
+    try {
+        await Zotero.ZoteroTitleTranslator.backfillRSS();
+        await wait(() => /titleTranslation:/.test(tenth.getField('extra')));
+        check('manual button with master disabled', await count() === beforeManual + 1);
+        const eleventh = await add(11, false);
+        const beforeCancel = await count();
+        await Zotero.ZoteroTitleTranslator.backfillRSS(); Zotero.ZoteroTitleTranslator.cancelRSS();
+        await Zotero.Promise.delay(2500);
+        check('cancel queued requests', await count() === beforeCancel && !/titleTranslation:/.test(eleventh.getField('extra')));
+        await state({ failNext: 1 }); await Zotero.ZoteroTitleTranslator.backfillRSS();
+        await wait(async () => await count() === beforeCancel + 1);
+        await Zotero.Promise.delay(1000);
+        check('HTTP failure leaves source intact', !/titleTranslation:/.test(eleventh.getField('extra')));
+        await Zotero.ZoteroTitleTranslator.backfillRSS();
+        await wait(() => /titleTranslation:/.test(eleventh.getField('extra')));
+        check('manual finite retry succeeds', await count() === beforeCancel + 2);
+    } finally { pluginScope.Services = oldServices; }
+    const normal = new Zotero.Item('journalArticle'); normal.setField('title', 'Ordinary import fixture'); await normal.saveTx();
+    await wait(() => /titleTranslation:/.test(normal.getField('extra')));
+    check('ordinary import automation preserved', true);
+    const restart = new Zotero.FeedItem('journalArticle'); restart.libraryID = feed.id;
+    restart.guid = 'urn:test:restart'; restart.setField('title', 'restart-fixture English paper'); await restart.saveTx();
+    set('rssBackfillEnabled', true);
+    Zotero.Prefs.set('extensions.zttTest.phase', 2, true);
+    Services.prefs.savePrefFile(null);
+    report.passed = true; report.calls = await count();
+    await IOUtils.writeJSON(output, report);
+}
