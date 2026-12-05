@@ -682,39 +682,45 @@
     </section>
 
     <section>
-        <h2>RSS 自动翻译</h2>
+        <h2>RSS 与文库自动补译</h2>
         <div class="ztt-grid">
+            <label for="ztt-library-enabled">启用普通文库新增及历史标题自动补译</label>
+            <input id="ztt-library-enabled" type="checkbox" preference="extensions.zotero.titleTranslator.libraryBackfillEnabled" />
+            <label for="ztt-library-startup">启动时检查普通文库历史漏译</label>
+            <input id="ztt-library-startup" type="checkbox" preference="extensions.zotero.titleTranslator.libraryOnStartup" />
             <label for="ztt-rss-enabled">启用 RSS 自动翻译及历史补译</label>
             <input id="ztt-rss-enabled" type="checkbox" preference="extensions.zotero.titleTranslator.rssBackfillEnabled" />
             <label for="ztt-rss-new">翻译 RSS 新增条目</label>
             <input id="ztt-rss-new" type="checkbox" preference="extensions.zotero.titleTranslator.rssNewItems" />
-            <label for="ztt-rss-startup">Zotero 启动时检查漏译</label>
+            <label for="ztt-rss-startup">启动时检查 RSS 漏译</label>
             <input id="ztt-rss-startup" type="checkbox" preference="extensions.zotero.titleTranslator.rssOnStartup" />
             <label for="ztt-rss-refresh">RSS 刷新后检查历史漏译</label>
             <input id="ztt-rss-refresh" type="checkbox" preference="extensions.zotero.titleTranslator.rssAfterRefresh" />
             <label for="ztt-rss-retry">失败后自动重试（累计最多 3 次）</label>
             <input id="ztt-rss-retry" type="checkbox" preference="extensions.zotero.titleTranslator.rssRetryEnabled" />
-            <label for="ztt-rss-range">历史范围（按 Zotero 收录时间）</label>
+            <label for="ztt-rss-range">自动补译历史范围（按收录时间）</label>
             <select id="ztt-rss-range" preference="extensions.zotero.titleTranslator.rssRangeDays">
                 <option value="0">全部保留条目</option>
                 <option value="1">最近 1 天</option><option value="3">最近 3 天</option>
                 <option value="7">最近 7 天</option><option value="14">最近 14 天</option>
                 <option value="30">最近 30 天</option>
             </select>
-            <label for="ztt-rss-batch">每批最多条目（1–100）</label>
+            <label for="ztt-rss-batch">分批大小（自动连续处理，1–100）</label>
             <input id="ztt-rss-batch" type="number" min="1" max="100" preference="extensions.zotero.titleTranslator.rssBatchLimit" />
-            <label for="ztt-rss-daily">每日自动请求上限（重试计入）</label>
-            <input id="ztt-rss-daily" type="number" min="1" max="1000" preference="extensions.zotero.titleTranslator.rssDailyLimit" />
         </div>
         <div class="ztt-actions">
             <button id="ztt-rss-now" type="button">立即补译 RSS 条目…</button>
-            <button id="ztt-rss-cancel" type="button">取消 RSS 补译</button>
+            <button id="ztt-library-now" type="button">立即补译文库条目…</button>
+            <button id="ztt-rss-cancel" type="button">取消自动补译</button>
             <button id="ztt-rss-reset" type="button">重置失败记录…</button>
         </div>
         <p class="ztt-help">始终跳过已有译文、空标题及中文标题（沿用“跳过中文标题”设置）。
             复用当前服务、术语表和并发设置，只补标题，不自动补摘要。请求启动至少间隔 1 秒。
-            自动任务默认每天最多 20 次请求；手动执行先确认数量，每批默认最多 20 条。
-            关闭总开关后停止自动补译，手动入口仍可用。取消不会撤销已保存译文。
+            无每日请求上限。自动任务分批连续处理，直到完成、取消或关闭相应开关。
+            文库补译覆盖可编辑的个人及群组文库，在启动、新增和更新时检查；附件、笔记、批注、已删除及只读条目跳过。
+            文库补译启用时，新增标题也使用同一队列，避免与原有导入自动翻译重复请求；摘要仍沿用原开关。
+            手动执行先确认总数量，再分批连续处理全部候选条目。右键分类包含子分类，右键订阅只处理该订阅。
+            关闭相应开关后手动入口仍可用，取消不会撤销已保存译文。
             RSS 刷新保护历史标题和摘要译文，不改变 RSS 的抓取元数据状态。</p>
     </section>
 

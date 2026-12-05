@@ -7,9 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ID = 'zotero-title-translator@zhouyi654.github.io'
 parser = argparse.ArgumentParser()
 parser.add_argument('--profile', required=True)
-parser.add_argument('--xpi', default=str(ROOT / 'dist/zotero-title-translator-0.3.12.1.xpi'))
+parser.add_argument('--xpi', default=str(ROOT / ('dist/zotero-title-translator-' + json.loads((ROOT / 'manifest.json').read_text(encoding='utf-8'))['version'] + '.xpi')))
 parser.add_argument('--check', action='store_true')
-parser.add_argument('--daily-limit', type=int, choices=range(1, 1001), metavar='1..1000')
+parser.add_argument('--enable-backfill', action='store_true', help='Enable unlimited RSS and ordinary-library title backfill')
 args = parser.parse_args()
 profile = Path(args.profile).resolve()
 if os.name != 'nt': raise SystemExit('This installer is for Windows only')
@@ -39,18 +39,40 @@ try:
         for name in ['prefs.js', 'extensions.json']:
             if (profile / name).exists(): shutil.copy2(profile / name, backup / (name + '.private'))
         shutil.copy2(target, backup / target.name)
-        temporary = target.with_suffix('.xpi.installing')
-        shutil.copy2(xpi, temporary)
-        os.replace(temporary, target)
-        if args.daily_limit is not None:
+        prefs = profile / 'prefs.js'
+        old_prefs = prefs.read_bytes()
+        new_prefs = old_prefs
+        if args.enable_backfill:
             import re
-            prefs = profile / 'prefs.js'
-            text = prefs.read_text(encoding='utf-8')
-            pattern = r'^user_pref\("extensions\.zotero\.titleTranslator\.rssDailyLimit",[^\r\n]*\);\r?$'
-            line = f'user_pref("extensions.zotero.titleTranslator.rssDailyLimit", {args.daily_limit});'
-            text, count = re.subn(pattern, line, text, flags=re.MULTILINE)
-            if not count: text += '\n' + line + '\n'
-            prefs.write_text(text, encoding='utf-8')
+            text = old_prefs.decode('utf-8')
+            newline = '\r\n' if '\r\n' in text else '\n'
+            settings = {'rssDailyLimit': 0, 'rssBackfillEnabled': True, 'rssNewItems': True,
+                'rssOnStartup': True, 'rssAfterRefresh': True, 'libraryBackfillEnabled': True,
+                'libraryOnStartup': True, 'rssRangeDays': 0, 'rssRetryEnabled': True}
+            # user.js takes precedence at startup; do not silently edit another config file.
+            user_js = profile / 'user.js'
+            if user_js.exists():
+                for name, value in settings.items():
+                    match = re.search(r'^user_pref\("extensions\.zotero\.titleTranslator\.' + re.escape(name) + r'",\s*(.*?)\);', user_js.read_text(encoding='utf-8'), re.MULTILINE)
+                    if match and json.loads(match.group(1)) != value:
+                        raise SystemExit('user.js overrides backfill settings; plugin and preferences not changed')
+            for name, value in settings.items():
+                pattern = r'^user_pref\("extensions\.zotero\.titleTranslator\.' + re.escape(name) + r'",[^\r\n]*\);'
+                line = f'user_pref("extensions.zotero.titleTranslator.{name}", {json.dumps(value)});'
+                text, count = re.subn(pattern, line, text, flags=re.MULTILINE)
+                if not count: text += newline + line + newline
+            new_prefs = text.encode('utf-8')
+        temporary = target.with_suffix('.xpi.installing')
+        prefs_temporary = prefs.with_suffix('.js.installing')
+        try:
+            shutil.copy2(xpi, temporary)
+            prefs_temporary.write_bytes(new_prefs)
+            os.replace(temporary, target)
+            os.replace(prefs_temporary, prefs)
+        except Exception:
+            shutil.copy2(backup / target.name, target)
+            prefs.write_bytes(old_prefs)
+            raise
         print(json.dumps({'version': manifest['version'], 'installed': str(target), 'backup': str(backup), 'sha256': hashlib.sha256(target.read_bytes()).hexdigest()}, ensure_ascii=False))
 finally:
     kernel.CloseHandle(handle)

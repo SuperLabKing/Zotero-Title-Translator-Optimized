@@ -13,7 +13,7 @@ assert.ok(bootstrap.includes("getCollectionFromRow"));
 assert.ok(bootstrap.includes("selectedScopeContext"));
 assert.ok(bootstrap.includes("scopeFromRows"));
 assert.ok(bootstrap.includes("getScopeRegularItems"));
-assert.ok(bootstrap.includes("context.collection.getChildItems()"));
+assert.ok(bootstrap.includes("collection.getChildItems()"));
 
 assert.ok(
     bootstrap.includes("翻译此分类中的未翻译标题")
@@ -22,7 +22,7 @@ assert.ok(
     bootstrap.includes("翻译整个文献库中的未翻译标题")
 );
 assert.ok(
-    bootstrap.includes("不会处理其子分类中的条目")
+    bootstrap.includes("stack.push(...collection.getChildCollections())")
 );
 
 assert.ok(!bootstrap.includes("selectedLibraryContext"));
@@ -30,6 +30,6 @@ assert.ok(!bootstrap.includes("translateCurrentLibrary"));
 assert.ok(!bootstrap.includes("translateLibrary(window"));
 
 assert.ok(readme.includes("按所选分类翻译"));
-assert.ok(readme.includes("不自动递归翻译子分类"));
+assert.ok(readme.includes("包含子分类"));
 
 console.log("All 0.3.3 collection-scope tests passed.");

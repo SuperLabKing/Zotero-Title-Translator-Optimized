@@ -19,9 +19,12 @@ function harness(items, prefs = {}, sharedPrefs = null) {
     FeedItem.prototype.fromJSON = function (json) { this.extra = json.extra || ''; return 'original'; };
     const original = FeedItem.prototype.fromJSON;
     const feeds = [{ id: 2, updating: false }];
+    const libraries = [{id: 1, libraryType: 'user', editable: true}, {id: 2, isFeed: true},
+        {id: 3, libraryType: 'group', editable: true}, {id: 4, libraryType: 'group', editable: false},
+        {id: 5, libraryType: 'group', editable: true, archived: true}];
     const Zotero = { FeedItem, Feeds: { getAll: () => feeds, get: id => feeds.find(f => f.id === id) },
-        Libraries: { get: id => ({ isFeed: id === 2 }) }, Date: { sqlToDate: v => new Date(v) },
-        Items: { loadDataTypes: async () => {}, getAll: async () => items.filter(i => i.libraryID === 2).map(i => i.id), getAsync: async ids => ids.map(id => items.find(i => i.id === id)).filter(Boolean) },
+        Libraries: { get: id => libraries.find(l => l.id === id), getAll: () => libraries }, Date: { sqlToDate: v => new Date(v) },
+        Items: { loadDataTypes: async () => {}, getAll: async id => items.filter(i => i.libraryID === id).map(i => i.id), getAsync: async ids => ids.map(id => items.find(i => i.id === id)).filter(Boolean) },
         Notifier: { registerObserver: o => { observer = o; return 1; }, unregisterObserver: () => { observer = null; } } };
     const classify = list => ({ workItems: list.filter(i => !i.deleted && i.isRegularItem() && i.isEditable() && i.getField('title') && !core.readTranslation(i.getField('extra')) && !core.isMostlyChinese(i.getField('title'))).map(item => ({ item, title: item.getField('title') })) });
     let fail = false, status = 0, cancelDuringRequest = false;
@@ -66,17 +69,42 @@ async function test() {
         const ranged = harness([fixture(10, 0), fixture(11, days + 1)], { rssRangeDays: days });
         await ranged.rss.scan(); await ranged.rss.drain(); assert.equal(ranged.requests, 1);
     }
-    const limited = harness(Array.from({ length: 12 }, (_, i) => fixture(i + 20)), { rssDailyLimit: 2 });
-    await limited.rss.scan(); await limited.rss.drain(); await limited.rss.scan(); await limited.rss.drain();
-    assert.equal(limited.requests, 2);
-    const restarted = harness(Array.from({ length: 3 }, (_, i) => fixture(i + 40)), {}, limited.prefs);
-    await restarted.rss.scan(); await restarted.rss.drain(); assert.equal(restarted.requests, 0);
+    const unlimited = harness(Array.from({ length: 45 }, (_, i) => fixture(i + 200)), { rssDailyLimit: 2, rssBatchLimit: 20,
+        rssLedger: JSON.stringify({day: '2026-12-05', used: 9999, failures: {}}) });
+    await unlimited.rss.scan();
+    for (let batch = 0; batch < 3; batch++) await unlimited.rss.drain();
+    assert.equal(unlimited.requests, 45); assert.equal(unlimited.rss.hasWork(), false);
+    const restarted = harness([fixture(40)], {}, unlimited.prefs);
+    await restarted.rss.scan(); await restarted.rss.drain(); assert.equal(restarted.requests, 1);
 
-    const manual = harness([fixture(50), fixture(51)], { rssBackfillEnabled: false, rssBatchLimit: 1 });
+    const ordinaryItems = [fixture(300, 30, '', 'Old personal', 1), fixture(301, 7, '', 'Old group', 3),
+        fixture(302, 0, '', 'Read only group', 4), fixture(303, 0, 'titleTranslation: Existing', 'Existing', 1),
+        fixture(304, 0, '', '中文文献标题', 1), fixture(305, 0, '', '', 1), fixture(306, 0, '', 'Deleted', 1)];
+    ordinaryItems[6].deleted = true;
+    ordinaryItems.push(fixture(309, 0, '', 'Archived group', 5));
+    const ordinaryBackfill = harness(ordinaryItems);
+    await ordinaryBackfill.rss.scan(false, null, 'library'); await ordinaryBackfill.rss.drain();
+    assert.equal(ordinaryBackfill.requests, 2);
+    ordinaryBackfill.rss.start();
+    const later = fixture(307, 0, '', '', 1); ordinaryItems.push(later);
+    await ordinaryBackfill.observer.notify('add', 'item', [307]); await ordinaryBackfill.rss.drain();
+    assert.equal(ordinaryBackfill.requests, 2);
+    later.setField('title', 'Metadata completed later');
+    await Promise.all([ordinaryBackfill.observer.notify('modify', 'item', [307]), ordinaryBackfill.rss.scan(false, null, 'all')]);
+    await ordinaryBackfill.rss.drain(); assert.equal(ordinaryBackfill.requests, 3);
+    ordinaryBackfill.prefs.libraryBackfillEnabled = false;
+    ordinaryItems.push(fixture(308, 0, '', 'Disabled ordinary backfill', 1));
+    await ordinaryBackfill.observer.notify('add', 'item', [308]); await ordinaryBackfill.rss.drain();
+    assert.equal(ordinaryBackfill.requests, 3);
+
+    const manualItems = [fixture(50), fixture(51)];
+    const manual = harness(manualItems, { rssBackfillEnabled: false, rssBatchLimit: 1 });
     await manual.rss.scan(); assert.equal(manual.rss.hasWork(), false);
     await manual.rss.scan(true); await manual.rss.drain();
-    assert.deepEqual(manual.confirmations, [[2, 1]]); assert.equal(manual.requests, 1);
-    manual.prefs.confirm = false; await manual.rss.scan(true); await manual.rss.drain(); assert.equal(manual.requests, 1);
+    await manual.rss.drain();
+    assert.deepEqual(manual.confirmations, [[2, 1]]); assert.equal(manual.requests, 2);
+    manualItems.push(fixture(52));
+    manual.prefs.confirm = false; await manual.rss.scan(true); await manual.rss.drain(); assert.equal(manual.requests, 2);
 
     const cancelled = harness([fixture(60)]);
     await cancelled.rss.scan(); cancelled.rss.cancel(); await cancelled.rss.drain(); assert.equal(cancelled.requests, 0);
@@ -110,19 +138,19 @@ async function test() {
     const disable = harness([fixture(91)]); await disable.rss.scan(); disable.prefs.rssBackfillEnabled = false; await disable.rss.drain(); assert.equal(disable.requests, 0);
 
     // Refresh completion, including no item changes, schedules a scan; start does not.
-    const event = harness([fixture(92)], { rssOnStartup: false }); event.rss.start();
+    const event = harness([fixture(92)], { rssOnStartup: false, libraryOnStartup: false }); event.rss.start();
     event.Zotero.Feeds.get(2).updating = true; await event.observer.notify('statusChanged', 'feed', [2]); assert.equal(event.timers.length, 0);
     event.Zotero.Feeds.get(2).updating = false; await event.observer.notify('statusChanged', 'feed', [2]); assert.equal(event.timers.length, 1);
     event.timers[0].resolve(); await new Promise(resolve => setImmediate(resolve)); await event.rss.drain(); assert.equal(event.requests, 1);
 
     // Exercise the actual upstream batch integration, including stale writes/cancel.
     let source = fs.readFileSync('bootstrap.js', 'utf8');
-    source = source.replace('backfillRSS: () => rss.scan(true),', 'test: { rss, classifyItems, executeTranslationBatch, processAutomaticTranslationQueue, queueAutomaticTranslation, setRequest: f => { requestTranslation = f; } }, backfillRSS: () => rss.scan(true),');
+    source = source.replace('backfillRSS: () => rss.scan(true),', 'test: { rss, scopeFromRows, scopeIsEditable, scopeMenuLabel, getScopeRegularItems, registerOfficialMenus, translateScope, classifyItems, executeTranslationBatch, processAutomaticTranslationQueue, queueAutomaticTranslation, setRequest: f => { requestTranslation = f; } }, backfillRSS: () => rss.scan(true),');
     const ordinary = fixture(101, 0, '', 'Ordinary paper', 1);
     const integration = harness([ordinary, fixture(102)]);
     const context = { ZoteroTitleTranslatorCore: core, createRSSBackfill, Services: { prompt: { confirm: () => true } },
-        Zotero: { ...integration.Zotero, Prefs: { get: n => n.endsWith('sourceLanguageCode') ? 'en' : n.endsWith('autoTranslateOnAdd') ? true : n.endsWith('showCompletionNotification') ? false : undefined, set: () => {} },
-            Promise: { delay: ms => new Promise(() => {}) }, getMainWindow: () => null, getMainWindows: () => [], debug: () => {}, logError: e => { throw e; }, ItemTreeManager: { refreshColumns: () => {} } } };
+        Zotero: { ...integration.Zotero, Prefs: { get: n => n.endsWith('sourceLanguageCode') ? 'en' : n.endsWith('autoTranslateOnAdd') ? true : n.endsWith('showCompletionNotification') || n.endsWith('libraryBackfillEnabled') ? false : undefined, set: () => {} },
+            Promise: { delay: ms => ms === 0 ? Promise.resolve() : new Promise(() => {}) }, getMainWindow: () => null, getMainWindows: () => [], debug: () => {}, logError: e => { throw e; }, ItemTreeManager: { refreshColumns: () => {} } } };
     vm.createContext(context); vm.runInContext(source, context);
     context.ZoteroTitleTranslatorCore = core;
     const api = context.createTitleTranslator('file:///test/').test;
@@ -134,6 +162,39 @@ async function test() {
     const stale = fixture(103); api.setRequest(async () => { stale.setField('extra', 'titleTranslation: 用户编辑'); return '不应覆盖'; });
     await api.executeTranslationBatch(null, api.classifyItems([stale], false), 'test', { rss: true, valid: work => !core.readTranslation(work.item.getField('extra')) });
     assert.equal(stale.getField('extra'), 'titleTranslation: 用户编辑');
+    const forceItem = fixture(105, 0, 'DOI: 10/local\ntitleTranslation: 原有译题');
+    let forceRequests = 0; api.setRequest(async () => {forceRequests++; return '主动重新翻译';});
+    await api.executeTranslationBatch(null, api.classifyItems([forceItem], false), 'test');
+    assert.equal(forceRequests, 0); assert.ok(forceItem.getField('extra').includes('原有译题'));
+    await api.executeTranslationBatch(null, api.classifyItems([forceItem], true), 'test');
+    assert.equal(forceRequests, 1); assert.ok(forceItem.getField('extra').includes('主动重新翻译'));
+    assert.ok(forceItem.getField('extra').includes('DOI: 10/local'));
+    // Use the real collection-tree menu callbacks, including a read-only feed row.
+    const window = { ZoteroPane: {} }, feedRow = { ref: {libraryID: 2}, editable: false, isFeed: () => true };
+    const feedScope = api.scopeFromRows(window, [feedRow]);
+    assert.equal(feedScope.type, 'feed'); assert.equal(api.scopeIsEditable(feedScope), true);
+    assert.equal(api.scopeMenuLabel(feedScope), '翻译此订阅中的未翻译标题');
+    const rootScope = api.scopeFromRows(window, [{isFeeds: () => true}]);
+    assert.equal(rootScope.type, 'feeds'); assert.equal(api.scopeIsEditable(rootScope), true);
+    const menus = []; context.Zotero.MenuManager = {registerMenu: config => {menus.push(config); return config.menuID;}};
+    api.registerOfficialMenus();
+    const entry = menus.find(m => m.target === 'main/library/collection').menus[0];
+    let visible, enabled, label, routed;
+    const menuContext = { collectionTreeRows: [feedRow], menuElem: {ownerGlobal: window, setAttribute: (key, value) => label = value},
+        setVisible: value => visible = value, setEnabled: value => enabled = value };
+    entry.onShowing({}, menuContext); assert.equal(visible, true); assert.equal(enabled, true); assert.equal(label, '翻译此订阅中的未翻译标题');
+    api.rss.scan = async (...args) => {routed = args;};
+    await api.translateScope(window, feedScope);
+    assert.equal(routed[0], true); assert.deepEqual(Array.from(routed[1]), [2]); assert.equal(routed[2], 'rss');
+    await api.translateScope(window, rootScope); assert.equal(routed[1], null);
+    const outside = fixture(104, 0, '', 'Outside selected collection', 1);
+    const child = {id: 11, libraryID: 1, getChildItems: () => [ordinary], getChildCollections: () => []};
+    const parent = {id: 10, libraryID: 1, name: 'Parent', getChildItems: () => [ordinary], getChildCollections: () => [child]};
+    context.Zotero.Collections = {loadDataTypes: async () => {}};
+    const scope = api.scopeFromRows(window, [{ref: parent}]);
+    const collected = await api.getScopeRegularItems(scope); assert.deepEqual(Array.from(collected, item => item.id), [101]);
+    api.rss.scanIDs = async ids => {routed = ids;}; await api.translateScope(window, scope);
+    assert.deepEqual(Array.from(routed), [101]); assert.ok(!routed.includes(outside.id));
     console.log('RSS behavioral and actual batch integration tests passed.');
 }
 test().catch(error => { console.error(error); process.exitCode = 1; });

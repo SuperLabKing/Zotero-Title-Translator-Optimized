@@ -1,6 +1,6 @@
 {
   "name": "zotero-title-translator",
-  "version": "0.3.12.1",
+  "version": "0.3.12.2",
   "private": true,
   "description": "Zotero 9/10 文献标题与摘要翻译及 PDF2zh Next 术语桥接插件",
   "scripts": {

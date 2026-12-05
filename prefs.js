@@ -98,5 +98,7 @@ pref("extensions.zotero.titleTranslator.rssAfterRefresh", true);
 pref("extensions.zotero.titleTranslator.rssRetryEnabled", true);
 pref("extensions.zotero.titleTranslator.rssRangeDays", 0);
 pref("extensions.zotero.titleTranslator.rssBatchLimit", 20);
-pref("extensions.zotero.titleTranslator.rssDailyLimit", 20);
+// No daily quota. The obsolete rssDailyLimit user preference is ignored.
+pref("extensions.zotero.titleTranslator.libraryBackfillEnabled", true);
+pref("extensions.zotero.titleTranslator.libraryOnStartup", true);
 pref("extensions.zotero.titleTranslator.rssLedger", "{}");

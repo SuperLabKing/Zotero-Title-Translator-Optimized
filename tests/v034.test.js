@@ -43,7 +43,7 @@ assert.ok(
     bootstrap.includes("Zotero.Items.getAsync(ids)")
 );
 assert.ok(
-    bootstrap.includes("classifyItems(items, false)")
+    bootstrap.includes("classifyItems(items.filter(item => !rss.managesTitle(item)), false)")
 );
 assert.ok(
     bootstrap.includes("autoTranslatePendingIDs.clear()")

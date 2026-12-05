@@ -1,8 +1,10 @@
-/* RSS scheduling only. Providers, terminology, storage and concurrency stay upstream. */
+/* Shared RSS/library backfill scheduling. Providers and storage stay upstream. */
 (function (root) {
     'use strict';
     function createRSSBackfill(a) {
         const pending = new Map();
+        const inFlight = new Set();
+        const scheduledScopes = new Set();
         let active = true, generation = 0, scanGeneration = 0, observerID;
         let rateGate = Promise.resolve();
         let originalFromJSON, wrappedFromJSON;
@@ -12,23 +14,21 @@
         ledger.failures ||= {};
         const persist = () => a.setPref('rssLedger', JSON.stringify(ledger));
         const enabled = () => active && !!a.pref('rssBackfillEnabled', true);
+        const libraryEnabled = () => active && !!a.pref('libraryBackfillEnabled', true);
         const isFeed = item => !!item && !!a.Zotero.Libraries.get(item.libraryID)?.isFeed;
+        const enabledFor = item => isFeed(item) ? enabled() : libraryEnabled();
+        const supportedLibrary = library => library && !library.archived && (library.isFeed
+            || (['user', 'group'].includes(library.libraryType) && library.editable));
         const limit = () => Math.max(1, Math.min(100, Number(a.pref('rssBatchLimit', 20)) || 20));
-        function dayBudget() {
-            const day = new Date().toLocaleDateString('sv-SE');
-            if (ledger.day !== day) { ledger.day = day; ledger.used = 0; }
-            const configured = Number(a.pref('rssDailyLimit', 20));
-            const cap = Number.isFinite(configured) ? Math.min(1000, Math.max(1, configured || 20)) : 20;
-            return Math.max(0, cap - (Number(ledger.used) || 0));
-        }
         const key = item => `${item.libraryID}/${item.key || item.id}`;
         const titleOf = item => a.core.normalizeOneLine(item.getField('title'));
         function failure(item) {
             const f = ledger.failures[key(item)];
             return f?.title === titleOf(item) ? f : null;
         }
-        function eligible(item) {
-            if (!isFeed(item) || !a.classify([item], false).workItems.length) return false;
+        function eligible(item, ignoreRange = false) {
+            if (!item || !supportedLibrary(a.Zotero.Libraries.get(item.libraryID)) || !a.classify([item], false).workItems.length) return false;
+            if (ignoreRange) return true;
             const days = Number(a.pref('rssRangeDays', 0));
             // Receipt time, deliberately independent of publication date.
             if (days > 0) {
@@ -43,38 +43,59 @@
             return f.attempts < 3 && (manual || (a.pref('rssRetryEnabled', true) && !f.permanent && Date.now() >= f.next));
         }
         function enqueue(item, manual = false) {
-            if (!active || (!manual && !enabled()) || !eligible(item) || !canRetry(item, manual)) return;
+            if (!active || !item || inFlight.has(item.id) || (!manual && !enabledFor(item)) || !eligible(item, manual) || !canRetry(item, manual)) return;
             // Never downgrade an explicitly confirmed manual request.
             pending.set(item.id, manual || pending.get(item.id) || false);
         }
-        async function scan(manual = false, feedIDs = null) {
+        async function scan(manual = false, libraryIDs = null, scope = 'rss') {
             const token = generation;
-            if (!active || (!manual && !enabled())) return { candidates: 0, queued: 0 };
+            if (!active) return { candidates: 0, queued: 0 };
             let candidates = [];
-            for (const feed of a.Zotero.Feeds.getAll()) {
-                if (feedIDs && !feedIDs.includes(feed.id)) continue;
-                const ids = await a.Zotero.Items.getAll(feed.id, true, false, true);
+            for (const library of a.Zotero.Libraries.getAll()) {
+                if (!supportedLibrary(library) || (scope === 'rss' && !library.isFeed) || (scope === 'library' && library.isFeed)) continue;
+                if (!manual && !(library.isFeed ? enabled() : libraryEnabled())) continue;
+                if (libraryIDs && !libraryIDs.includes(library.id)) continue;
+                const ids = await a.Zotero.Items.getAll(library.id, true, false, true);
                 for (let i = 0; i < ids.length; i += 100) {
                     const items = await a.Zotero.Items.getAsync(ids.slice(i, i + 100));
                     await a.Zotero.Items.loadDataTypes(items, ['itemData']);
-                    candidates.push(...items.filter(item => eligible(item) && canRetry(item, manual)));
+                    candidates.push(...items.filter(item => !inFlight.has(item.id) && eligible(item, manual) && canRetry(item, manual)));
                     await a.delay(0);
-                    if (!active || token !== generation || (!manual && !enabled())) return { cancelled: true };
+                    if (!active || token !== generation) return { cancelled: true };
                 }
             }
-            const cap = manual ? limit() : Math.min(limit(), dayBudget());
-            if (manual && candidates.length && !a.confirm(candidates.length, Math.min(cap, candidates.length))) return { cancelled: true };
-            candidates.slice(0, cap).forEach(item => enqueue(item, manual));
-            if (candidates.length > cap) a.notice(`RSS 待补译 ${candidates.length} 条，本次最多 ${cap} 条。可调整限额或手动继续。`);
-            if (pending.size) a.wake();
-            if (manual && !candidates.length) a.notice('RSS 没有符合范围的待补译条目（失败条目最多尝试 3 次）。');
-            return { candidates: candidates.length, queued: Math.min(cap, candidates.length) };
+            return submit(candidates, manual, token);
         }
-        function scheduleScan(feedIDs = null) {
+        function submit(candidates, manual, token) {
+            if (!active || token !== generation) return { cancelled: true };
+            candidates = [...new Map(candidates.map(item => [item.id, item])).values()];
+            if (manual && candidates.length && !a.confirm(candidates.length, Math.min(limit(), candidates.length))) return { cancelled: true };
+            candidates.forEach(item => enqueue(item, manual));
+            if (pending.size) a.wake();
+            if (manual && !candidates.length) a.notice('没有符合范围的待补译条目（失败条目最多尝试 3 次）。');
+            return { candidates: candidates.length, queued: candidates.length };
+        }
+        async function scanIDs(ids) {
+            const token = generation, candidates = [];
+            ids = [...new Set(ids)];
+            for (let i = 0; i < ids.length; i += 100) {
+                const items = await a.Zotero.Items.getAsync(ids.slice(i, i + 100));
+                await a.Zotero.Items.loadDataTypes(items.filter(Boolean), ['itemData']);
+                candidates.push(...items.filter(item => item && !inFlight.has(item.id) && eligible(item, true) && canRetry(item, true)));
+                await a.delay(0);
+                if (!active || token !== generation) return { cancelled: true };
+            }
+            return submit(candidates, true, token);
+        }
+        function scheduleScan(scope = 'rss') {
+            scheduledScopes.add(scope);
             const token = ++scanGeneration;
             a.delay(3000).then(() => {
-                if (active && token === scanGeneration) return scan(false, feedIDs);
-            }).catch(() => a.notice('RSS 检查失败；请稍后手动重试。'));
+                if (active && token === scanGeneration) {
+                    const scopes = [...scheduledScopes]; scheduledScopes.clear();
+                    return scan(false, null, scopes.length > 1 ? 'all' : scopes[0]);
+                }
+            }).catch(() => a.notice('自动补译检查失败；请稍后手动重试。'));
         }
         async function drain() {
             if (!active || a.busy() || !pending.size) return;
@@ -89,31 +110,31 @@
             const modes = new Map(entries);
             const loaded = await a.Zotero.Items.getAsync(entries.map(([id]) => id));
             await a.Zotero.Items.loadDataTypes(loaded.filter(Boolean), ['itemData']);
-            const items = loaded.filter(item => item && (modes.get(item.id) || enabled()) && eligible(item) && canRetry(item, modes.get(item.id)));
+            const items = loaded.filter(item => item && (modes.get(item.id) || enabledFor(item)) && eligible(item, modes.get(item.id)) && canRetry(item, modes.get(item.id)));
             if (a.busy()) {
                 if (active && token === generation) entries.forEach(([id, manual]) => pending.set(id, manual || pending.get(id) || false));
                 return;
             }
             const classified = a.classify(items, false);
-            const results = await a.run(classified, {
+            if (!classified.workItems.length) return;
+            items.forEach(item => inFlight.add(item.id));
+            let results;
+            try { results = await a.run(classified, {
                 rss: true,
-                valid: ({ item, title }) => active && token === generation && (modes.get(item.id) || enabled())
-                    && eligible(item) && titleOf(item) === title,
+                valid: ({ item, title }) => active && token === generation && (modes.get(item.id) || enabledFor(item))
+                    && eligible(item, modes.get(item.id)) && titleOf(item) === title,
                 beforeRequest: async ({ item, title }) => {
                     // Serialize starts while retaining the existing provider concurrency limit.
                     const slot = rateGate.then(() => a.delay(1000));
                     rateGate = slot.catch(() => {});
                     await slot;
-                    if (!active || token !== generation || (!modes.get(item.id) && !enabled()) || !eligible(item) || titleOf(item) !== title) return false;
-                    if (!modes.get(item.id) && dayBudget() <= 0) return false;
-                    dayBudget();
-                    ledger.used++;
+                    if (!active || token !== generation || (!modes.get(item.id) && !enabledFor(item)) || !eligible(item, modes.get(item.id)) || titleOf(item) !== title) return false;
                     const previous = failure(item);
                     ledger.failures[key(item)] = { title, attempts: (previous?.attempts || 0) + 1, next: Date.now() + 60000, permanent: false };
                     persist();
                     return true;
                 }
-            });
+            }); } finally { items.forEach(item => inFlight.delete(item.id)); }
             (results || []).forEach((result, index) => {
                 const item = classified.workItems[index].item;
                 if (a.core.readTranslation(item.getField('extra'))) delete ledger.failures[key(item)];
@@ -126,27 +147,27 @@
                 }
             });
             persist();
-            if (active && token === generation && enabled() && a.pref('rssRetryEnabled', true) && dayBudget() > 0) {
+            if (active && token === generation && a.pref('rssRetryEnabled', true)) {
                 const retry = items.filter(item => {
                     const f = failure(item);
-                    return f && !f.permanent && f.attempts < 3;
+                    return enabledFor(item) && f && !f.permanent && f.attempts < 3;
                 });
                 if (retry.length) a.delay(60000).then(() => {
-                    if (!active || token !== generation || !enabled()) return;
+                    if (!active || token !== generation) return;
                     retry.forEach(item => enqueue(item));
                     if (pending.size) a.wake();
                 }).catch(() => {});
             }
         }
         function cancel() {
-            generation++; scanGeneration++; pending.clear();
-            a.notice('已取消 RSS 队列；正在进行的请求结束后不会写入结果。');
+            generation++; scanGeneration++; pending.clear(); scheduledScopes.clear();
+            a.notice('已取消 RSS 与文库补译队列；正在进行的请求结束后不会写入结果。');
         }
         function resetFailures() {
             const count = Object.keys(ledger.failures).length;
             if (!count || !a.confirmReset(count)) return;
             ledger.failures = {}; persist();
-            a.notice('已重置 RSS 失败记录；每日已用额度不变。可手动补译。');
+            a.notice('已重置补译失败记录，可手动补译。');
         }
         function protectTranslations() {
             const proto = a.Zotero.FeedItem.prototype;
@@ -192,22 +213,27 @@
                         // Zotero emits this twice: only the second event has updating=false.
                         if (ids.some(id => !a.Zotero.Feeds.get(id)?.updating)) scheduleScan();
                     }
-                    if (type === 'item' && event === 'add' && enabled() && a.pref('rssNewItems', true)) {
+                    if (type === 'item' && (event === 'add' || event === 'modify')) {
                         const items = await a.Zotero.Items.getAsync(ids);
                         await a.Zotero.Items.loadDataTypes(items.filter(Boolean), ['itemData']);
-                        items.forEach(item => enqueue(item));
+                        items.filter(item => item && (isFeed(item)
+                            ? event === 'add' && a.pref('rssNewItems', true)
+                            : true)).forEach(item => enqueue(item));
                         if (pending.size) a.wake();
                     }
-                } catch (_) { a.notice('RSS 事件检查失败；请稍后手动重试。'); }
+                } catch (_) { a.notice('自动补译事件检查失败；请稍后手动重试。'); }
             } }, ['item', 'feed'], 'ztt-rss-backfill');
             if (enabled() && a.pref('rssOnStartup', true)) scheduleScan();
+            if (libraryEnabled() && a.pref('libraryOnStartup', true)) scheduleScan('library');
         }
         function stop() {
-            active = false; generation++; scanGeneration++; pending.clear();
+            active = false; generation++; scanGeneration++; pending.clear(); scheduledScopes.clear();
             if (observerID) a.Zotero.Notifier.unregisterObserver(observerID);
             if (a.Zotero.FeedItem.prototype.fromJSON === wrappedFromJSON) a.Zotero.FeedItem.prototype.fromJSON = originalFromJSON;
         }
-        return { start, stop, scan, drain, cancel, resetFailures, isFeed, hasWork: () => pending.size > 0 };
+        return { start, stop, scan, scanIDs, drain, cancel, resetFailures, isFeed,
+            managesTitle: item => !isFeed(item) && libraryEnabled(),
+            hasWork: () => pending.size > 0 };
     }
     root.createRSSBackfill = createRSSBackfill;
     if (typeof module !== 'undefined') module.exports = { createRSSBackfill };

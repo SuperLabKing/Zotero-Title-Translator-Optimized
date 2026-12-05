@@ -83,15 +83,15 @@ function createTitleTranslator(rootURI) {
         configurationError: translationConfigurationError,
         wake: () => queueAutomaticTranslation([]),
         run: (classified, options) => executeTranslationBatch(
-            Zotero.getMainWindow(), classified, "RSS 历史及新增条目补译", options
+            Zotero.getMainWindow(), classified, "RSS 与文库标题自动补译", options
         ),
         confirm: (count, cap) => Services.prompt.confirm(
-            Zotero.getMainWindow(), "补译 RSS 标题",
-            `符合条件 ${count} 条，本次最多翻译 ${cap} 条，将调用当前翻译服务。继续？`
+            Zotero.getMainWindow(), "补译未翻译标题",
+            `本次将补译 ${count} 条标题，分批连续处理，每批最多 ${cap} 条，将调用当前翻译服务。继续？`
         ),
-        confirmReset: count => Services.prompt.confirm(Zotero.getMainWindow(), "重置 RSS 失败记录",
-            `将重置 ${count} 条失败记录，允许后续再次尝试。每日已用额度不变，不会立即发送请求。继续？`),
-        notice: text => showSilentNotification(Zotero.getMainWindow(), "RSS 标题补译", [text])
+        confirmReset: count => Services.prompt.confirm(Zotero.getMainWindow(), "重置补译失败记录",
+            `将重置 ${count} 条失败记录，允许后续再次尝试，不会立即发送请求。继续？`),
+        notice: text => showSilentNotification(Zotero.getMainWindow(), "标题自动补译", [text])
     });
     let pdf2zhHookOwner = null;
     let pdf2zhOriginalOnDialogEvents = null;
@@ -1049,6 +1049,9 @@ function createTitleTranslator(rootURI) {
         }
 
         const row = rows[0];
+        if (typeof row.isFeeds === "function" && row.isFeeds()) {
+            return { type: "feeds", pane, row, library: null, name: "全部 RSS 订阅" };
+        }
         const collection = getCollectionFromRow(row);
         if (collection) {
             const library = Zotero.Libraries.get(collection.libraryID);
@@ -1062,6 +1065,12 @@ function createTitleTranslator(rootURI) {
                 collectionID: collection.id,
                 name: collection.name
             };
+        }
+
+        const feedLibraryID = getRowLibraryID(row);
+        const feedLibrary = feedLibraryID ? Zotero.Libraries.get(feedLibraryID) : null;
+        if (feedLibrary?.isFeed && typeof row.isFeed === "function" && row.isFeed()) {
+            return { type: "feed", pane, row, library: feedLibrary, libraryID: feedLibraryID, name: feedLibrary.name };
         }
 
         const isLibraryScopeRow = (
@@ -1190,6 +1199,8 @@ function createTitleTranslator(rootURI) {
     }
 
     function scopeIsEditable(context) {
+        if (context?.type === "feeds") return Zotero.Feeds.getAll().length > 0;
+        if (context?.type === "feed") return Boolean(context.library?.isFeed);
         if (!context?.library) {
             return false;
         }
@@ -1201,6 +1212,10 @@ function createTitleTranslator(rootURI) {
     }
 
     function scopeMenuLabel(context, busyLabel = false) {
+        if (context?.type === "feed" || context?.type === "feeds") {
+            return busyLabel ? "正在补译 RSS 标题…" : context.type === "feed"
+                ? "翻译此订阅中的未翻译标题" : "翻译全部 RSS 订阅中的未翻译标题";
+        }
         if (busyLabel) {
             return context?.type === "collection"
                 ? "正在翻译所选分类标题…"
@@ -1208,7 +1223,7 @@ function createTitleTranslator(rootURI) {
         }
 
         return context?.type === "collection"
-            ? "翻译此分类中的未翻译标题"
+            ? "翻译此分类中的未翻译标题（含子分类）"
             : "翻译整个文献库中的未翻译标题";
     }
 
@@ -2207,7 +2222,7 @@ function createTitleTranslator(rootURI) {
             }
 
             const titleClassified = autoTranslateTitleEnabled()
-                ? classifyItems(items, false)
+                ? classifyItems(items.filter(item => !rss.managesTitle(item)), false)
                 : null;
             const abstractClassified = autoTranslateAbstractEnabled()
                 ? classifyAbstractItems(items, false)
@@ -2234,7 +2249,7 @@ function createTitleTranslator(rootURI) {
         }
         finally {
             try { if (pluginActive) await rss.drain(); }
-            catch (_) { log("RSS 补译执行失败；可手动重试。"); }
+            catch (_) { log("自动补译执行失败；可手动重试。"); }
             finally {
                 autoTranslateRunning = false;
                 schedulePendingAutomaticTranslation();
@@ -2567,12 +2582,21 @@ function createTitleTranslator(rootURI) {
 
     async function getScopeRegularItems(context) {
         if (context.type === "collection") {
-            const childItems = await Promise.resolve(
-                context.collection.getChildItems()
-            );
-            return childItems.filter(
-                item => item && item.isRegularItem() && !item.deleted
-            );
+            const stack = [context.collection], visited = new Set(), itemIDs = new Set();
+            while (stack.length) {
+                const collection = stack.pop();
+                if (!collection || collection.deleted || visited.has(collection.id)) continue;
+                visited.add(collection.id);
+                await Zotero.Collections.loadDataTypes([collection], ['childItems', 'childCollections']);
+                for (const item of collection.getChildItems()) {
+                    if (item && item.isRegularItem() && !item.deleted) itemIDs.add(item.id);
+                }
+                stack.push(...collection.getChildCollections());
+                await Zotero.Promise.delay(0);
+            }
+            const items = await Zotero.Items.getAsync([...itemIDs]);
+            await Zotero.Items.loadDataTypes(items, ['itemData']);
+            return items;
         }
 
         const allTopLevelItems = await Zotero.Items.getAll(
@@ -2580,6 +2604,7 @@ function createTitleTranslator(rootURI) {
             true,
             false
         );
+        await Zotero.Items.loadDataTypes(allTopLevelItems, ['itemData']);
         return allTopLevelItems.filter(
             item => item && item.isRegularItem() && !item.deleted
         );
@@ -2587,6 +2612,11 @@ function createTitleTranslator(rootURI) {
 
     async function translateScope(window, context) {
         if (busy) return;
+
+        if (context?.type === "feed" || context?.type === "feeds") {
+            if (!scopeIsEditable(context) || !validateTranslationConfig(window)) return;
+            return rss.scan(true, context.type === "feed" ? [context.libraryID] : null, 'rss');
+        }
 
         if (!context?.library) {
             alert(window, "标题翻译", "无法读取所选分类或文献库。");
@@ -2603,54 +2633,7 @@ function createTitleTranslator(rootURI) {
         if (!validateTranslationConfig(window)) return;
 
         const regularItems = await getScopeRegularItems(context);
-        const classified = classifyItems(regularItems, false);
-        const description = scopeDescription(context);
-
-        if (!classified.workItems.length) {
-            await executeTranslationBatch(
-                window,
-                classified,
-                description
-            );
-            return;
-        }
-
-        const collectionNotice = context.type === "collection"
-            ? (
-                "仅处理该分类直接包含的条目；"
-                + "不会处理其子分类中的条目。\n"
-            )
-            : "";
-
-        const confirmed = confirm(
-            window,
-            context.type === "collection"
-                ? "翻译所选分类"
-                : "翻译整个文献库",
-            `${description}共有 `
-            + `${regularItems.length} 个普通文献条目。\n`
-            + collectionNotice
-            + "\n"
-            + `本次需要调用翻译服务：`
-            + `${classified.workItems.length} 个\n`
-            + `已有译题，将跳过：`
-            + `${classified.skippedExisting} 个\n`
-            + `中文原标题，直接显示：`
-            + `${classified.skippedChinese} 个\n`
-            + `空标题：${classified.skippedEmpty} 个\n`
-            + `当前服务：${providerLabel()}\n\n`
-            + `${providerBulkWarning()}\n\n`
-            + "开始后当前版本不能中途取消。",
-            "开始翻译"
-        );
-
-        if (!confirmed) return;
-
-        await executeTranslationBatch(
-            window,
-            classified,
-            description
-        );
+        return rss.scanIDs(regularItems.map(item => item.id));
     }
 
     async function translateCurrentScope(window) {
@@ -3478,6 +3461,7 @@ function createTitleTranslator(rootURI) {
 
     return {
         backfillRSS: () => rss.scan(true),
+        backfillLibrary: () => rss.scan(true, null, 'library'),
         cancelRSS: () => rss.cancel(),
         resetRSSFailures: () => rss.resetFailures(),
         startup,

@@ -49,6 +49,7 @@ prefs = {
     'extensions.zotero.firstRun2': False, 'extensions.zotero.firstRun.skipFirefoxProfileAccessCheck': True,
     'extensions.zotero.sync.autoSync': False, 'extensions.zotero.httpServer.enabled': False,
     'extensions.zotero.titleTranslator.rssBackfillEnabled': False,
+    'extensions.zotero.titleTranslator.libraryBackfillEnabled': False,
     'extensions.zotero.titleTranslator.showCompletionNotification': False,
     'extensions.zttTest.base': base, 'extensions.zttTest.output': str(work / 'phase1.json'),
     'extensions.autoDisableScopes': 0, 'extensions.enabledScopes': 15,
@@ -64,7 +65,7 @@ prefs = {
     'toolkit.telemetry.enabled': False, 'datareporting.policy.dataSubmissionEnabled': False,
 }
 (profile / 'user.js').write_text('\n'.join(f'user_pref({json.dumps(k)}, {json.dumps(v)});' for k,v in prefs.items()), encoding='utf-8')
-xpi = ROOT / 'dist/zotero-title-translator-0.3.12.1.xpi'
+xpi = ROOT / ('dist/zotero-title-translator-' + json.loads((ROOT / 'manifest.json').read_text(encoding='utf-8'))['version'] + '.xpi')
 env = dict(os.environ, MOZ_HEADLESS='1', MOZ_NO_REMOTE='1')
 launcher = work / 'runner.xhtml'
 launcher.write_text(r'''<?xml version="1.0"?>
