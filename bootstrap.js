@@ -18,6 +18,8 @@ async function startup({ id, version, rootURI }, reason) {
     Services.scriptloader.loadSubScript(rootURI + "rss-backfill.js", ZTTGlobal);
     Services.scriptloader.loadSubScript(rootURI + "translation-progress.js", ZTTGlobal);
     Services.scriptloader.loadSubScript(rootURI + "request-diagnostics.js", ZTTGlobal);
+    Services.scriptloader.loadSubScript(rootURI + "rss-refresh-scheduler.js", ZTTGlobal);
+    ZTTGlobal.ZTTTimers = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
 
     ZoteroTitleTranslator = createTitleTranslator(rootURI);
     Zotero.ZoteroTitleTranslator = ZoteroTitleTranslator;
@@ -102,6 +104,12 @@ function createTitleTranslator(rootURI) {
         confirmReset: count => Services.prompt.confirm(Zotero.getMainWindow(), "重置补译失败记录",
             `将重置 ${count} 条失败记录，允许后续再次尝试，不会立即发送请求。继续？`),
         notice: text => showSilentNotification(Zotero.getMainWindow(), "标题自动补译", [text])
+    });
+    const rssRefreshScheduler = ZTTGlobal.createRSSRefreshScheduler({
+        Feeds: Zotero.Feeds, pref, setPref, observers: Services.obs,
+        setTimer: (callback, ms) => ZTTGlobal.ZTTTimers.setTimeout(callback, ms),
+        clearTimer: timer => ZTTGlobal.ZTTTimers.clearTimeout(timer),
+        onError: error => log(error.message || 'RSS 定时刷新未完成，可手动刷新。')
     });
     let pdf2zhHookOwner = null;
     let pdf2zhOriginalOnDialogEvents = null;
@@ -3529,6 +3537,7 @@ function createTitleTranslator(rootURI) {
         registerOfficialMenus();
         registerAutomaticTranslationObserver();
         rss.start();
+        rssRefreshScheduler.start().catch(logError);
         schedulePdf2zhBridgeHook().catch(logError);
         scheduleSidebarTranslationRowReorder().catch(logError);
         Zotero.Promise.delay(1000)
@@ -3549,6 +3558,7 @@ function createTitleTranslator(rootURI) {
         translationCancelGeneration++; progressCloseGeneration++;
         progressPanel?.remove(); progressPanel = null;
         rss.stop();
+        rssRefreshScheduler.stop();
         autoTranslateScheduleGeneration++;
         autoTranslatePendingIDs.clear();
         unregisterAutomaticTranslationObserver();
@@ -3583,6 +3593,7 @@ function createTitleTranslator(rootURI) {
         cancelRSS: cancelAllTranslations,
         getTranslationProgress: () => translationProgress.snapshot(),
         getRequestDiagnostics: () => requestDiagnostics.snapshot(),
+        getRSSRefreshSchedule: () => rssRefreshScheduler.snapshot(),
         flushRequestDiagnostics: () => requestDiagnostics.flush(),
         resetRSSFailures: () => rss.resetFailures(),
         startup,

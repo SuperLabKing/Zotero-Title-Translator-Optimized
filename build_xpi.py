@@ -70,6 +70,7 @@ def build() -> Path:
             "rss-backfill.js",
             "translation-progress.js",
             "request-diagnostics.js",
+            "rss-refresh-scheduler.js",
             "prefs.js",
             "content/preferences.xhtml",
             "content/preferences.js",

@@ -16,7 +16,7 @@ if profile.exists():
     raise SystemExit('Use a new isolated --work directory; refusing to reuse any existing profile')
 (profile / 'extensions').mkdir(parents=True)
 data = work / 'data'; data.mkdir()
-state = {'total': 6, 'calls': 0, 'failNext': 0}
+state = {'total': 6, 'calls': 0, 'failNext': 0, 'feedChecks': 0}
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def send(self, value, content_type='application/json', status=200):
@@ -25,6 +25,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/control': return self.send(state)
         if self.path == '/feed':
+            state['feedChecks'] += 1
             entries = []
             for n in range(1, state['total'] + 1):
                 title = f'fixture-{n} English research paper' if n != 6 else 'fixture-6 中文研究文献标题测试'
@@ -50,6 +51,7 @@ prefs = {
     'extensions.zotero.sync.autoSync': False, 'extensions.zotero.httpServer.enabled': False,
     'extensions.zotero.titleTranslator.rssBackfillEnabled': False,
     'extensions.zotero.titleTranslator.libraryBackfillEnabled': False,
+    'extensions.zotero.titleTranslator.rssFixedRefreshEnabled': False,
     'extensions.zotero.titleTranslator.showCompletionNotification': False,
     'extensions.zttTest.base': base, 'extensions.zttTest.output': str(work / 'phase1.json'),
     'extensions.autoDisableScopes': 0, 'extensions.enabledScopes': 15,

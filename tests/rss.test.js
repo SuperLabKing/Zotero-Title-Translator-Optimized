@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const { createRSSBackfill } = require('../rss-backfill');
 const { createTranslationProgress } = require('../translation-progress');
 const { createRequestDiagnostics } = require('../request-diagnostics');
+const {createRSSRefreshScheduler} = require('../rss-refresh-scheduler');
 const core = require('../core');
 function fixture(id, days = 0, extra = '', title = `English paper ${id}`, libraryID = 2) {
     const fields = { title, extra, date: '1900-01-01' };
@@ -154,7 +155,7 @@ async function test() {
     const ordinary = fixture(101, 0, '', 'Ordinary paper', 1);
     const integrationItems = [ordinary, fixture(102)];
     const integration = harness(integrationItems);
-    const context = { ZoteroTitleTranslatorCore: core, createRSSBackfill, createTranslationProgress, createRequestDiagnostics, Services: { prompt: { confirm: () => true } },
+    const context = { ZoteroTitleTranslatorCore: core, createRSSBackfill, createTranslationProgress, createRequestDiagnostics, createRSSRefreshScheduler, Services: { prompt: { confirm: () => true } },
         Zotero: { ...integration.Zotero, Prefs: { get: n => n.endsWith('sourceLanguageCode') ? 'en' : n.endsWith('autoTranslateOnAdd') ? true : n.endsWith('showCompletionNotification') || n.endsWith('libraryBackfillEnabled') ? false : undefined, set: () => {} },
             Promise: { delay: ms => ms === 0 ? Promise.resolve() : new Promise(() => {}) }, getMainWindow: () => null, getMainWindows: () => [], debug: () => {}, logError: e => { throw e; }, ItemTreeManager: { refreshColumns: () => {} } } };
     vm.createContext(context); vm.runInContext(source, context);

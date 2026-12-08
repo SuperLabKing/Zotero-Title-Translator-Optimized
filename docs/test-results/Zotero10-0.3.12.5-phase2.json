@@ -1,0 +1,32 @@
+{
+  "version": "10.0.8",
+  "checks": [
+    {
+      "name": "installed custom XPI",
+      "passed": true,
+      "detail": "0.3.12.5"
+    },
+    {
+      "name": "full Zotero restart startup backfill",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "full restart backfills ordinary library history",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "refresh after full restart preserves old translations",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "fixed refresh enabled after full restart",
+      "passed": true,
+      "detail": null
+    }
+  ],
+  "passed": true,
+  "calls": 30
+}

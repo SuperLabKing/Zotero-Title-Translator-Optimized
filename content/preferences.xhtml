@@ -684,6 +684,8 @@
     <section>
         <h2>RSS 与文库自动补译</h2>
         <div class="ztt-grid">
+            <label for="ztt-rss-fixed-refresh">每天北京时间 12:00、18:00 统一刷新 RSS（重启后生效）</label>
+            <input id="ztt-rss-fixed-refresh" type="checkbox" preference="extensions.zotero.titleTranslator.rssFixedRefreshEnabled" />
             <label for="ztt-library-enabled">启用普通文库新增及历史标题自动补译</label>
             <input id="ztt-library-enabled" type="checkbox" preference="extensions.zotero.titleTranslator.libraryBackfillEnabled" />
             <label for="ztt-library-startup">启动时检查普通文库历史漏译</label>
@@ -722,6 +724,8 @@
             手动执行先确认总数量，再分批连续处理全部候选条目。右键分类包含子分类，右键订阅只处理该订阅。
             关闭相应开关后手动入口仍可用，取消不会撤销已保存译文。
             RSS 刷新保护历史标题和摘要译文，不改变 RSS 的抓取元数据状态。</p>
+        <p class="ztt-note">固定刷新启用时，启动或唤醒后只补检查最近错过的一轮；电脑休眠或 Zotero 退出期间不执行。
+            手动刷新不改变固定时刻，新收录条目仍及时翻译。各订阅原有间隔设置保留，关闭固定刷新并重启后恢复。</p>
     </section>
 
     <section>

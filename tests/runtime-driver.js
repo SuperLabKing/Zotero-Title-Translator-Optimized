@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.4', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.5', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -46,6 +46,7 @@ async function run() {
         const preserved = items.find(i => i.getField('title').includes('fixture-5 '));
         await feeds[0].updateFeed();
         check('refresh after full restart preserves old translations', preserved.getField('extra').includes('原有标题译文'));
+        check('fixed refresh enabled after full restart', Zotero.ZoteroTitleTranslator.getRSSRefreshSchedule().enabled);
         report.passed = true; report.calls = await count();
         await IOUtils.writeJSON(output, report);
         return;
@@ -226,6 +227,56 @@ async function run() {
         feedsMenu.popup.remove();
         check('original item translate and force-retranslate menus retained', !!mainWindow.document.getElementById('ztt-translate-title') && !!mainWindow.document.getElementById('ztt-force-translate-title'));
     } finally { menuScope.Services = menuServices; }
+    // Actual Feed updates and real native method hooks, with an injected clock only.
+    const refreshScope = Components.utils.getGlobalForObject(Zotero.ZoteroTitleTranslator.backfillRSS);
+    let refreshClock = Date.parse('2026-12-08T11:00:00+08:00');
+    const schedulePrefs = {rssFixedRefreshEnabled: true, rssRefreshLastSlot: String(Date.parse('2026-12-07T18:00:00+08:00'))};
+    const nativeMethods = {pause: Zotero.Feeds.pause, updateFeeds: Zotero.Feeds.updateFeeds, scheduleNextFeedCheck: Zotero.Feeds.scheduleNextFeedCheck};
+    const oldIntervals = Zotero.Feeds.getAll().map(f => [f.id, f.refreshInterval]);
+    const refreshTimers = new Map();
+    const refreshErrors = [];
+    const testScheduler = refreshScope.createRSSRefreshScheduler({Feeds: Zotero.Feeds,
+        now: () => refreshClock, pref: (key, fallback) => schedulePrefs[key] ?? fallback,
+        setPref: (key, value) => {schedulePrefs[key] = value;}, observers: Services.obs,
+        setTimer: (callback, ms) => {const id = Symbol(); refreshTimers.set(id, {callback, ms}); return id;},
+        clearTimer: id => refreshTimers.delete(id), onError: error => refreshErrors.push(error.message)});
+    try {
+        const beforeSchedule = (await state()).feedChecks;
+        await testScheduler.start(); await Zotero.Feeds.updateFeeds();
+        check('native auto refresh suppressed between fixed slots', (await state()).feedChecks === beforeSchedule);
+        set('rssBackfillEnabled', true);
+        await state({total: 13}); refreshClock = Date.parse('2026-12-08T12:00:00+08:00');
+        await Promise.all([testScheduler.check('timer'), testScheduler.check('timer'), Zotero.Feeds.updateFeeds()]);
+        items = await Zotero.Items.getAll(feed.id, true, false);
+        await wait(() => /titleTranslation:/.test(find(13).getField('extra')));
+        check('noon fixed round fetches and auto translates new RSS exactly once', (await state()).feedChecks === beforeSchedule + 1);
+        check('one failed subscription does not block the others', testScheduler.snapshot().lastResult.failed === 1 && testScheduler.snapshot().lastResult.checked === 2);
+        check('scheduled refresh preserves existing title and abstract translations', find(5).getField('extra').includes('原有标题译文') && find(5).getField('extra').includes('原有摘要译文'));
+        const noonSlot = schedulePrefs.rssRefreshLastSlot;
+        refreshClock = Date.parse('2026-12-08T15:00:00+08:00');
+        await state({total: 14}); await feed.updateFeed();
+        items = await Zotero.Items.getAll(feed.id, true, false);
+        await wait(() => /titleTranslation:/.test(find(14).getField('extra')));
+        check('manual peak-time refresh translates new items immediately without moving fixed slots', schedulePrefs.rssRefreshLastSlot === noonSlot);
+        set('libraryBackfillEnabled', true);
+        const duringSchedule = new Zotero.Item('journalArticle'); duringSchedule.setField('title', 'schedule-normal-import English paper'); await duringSchedule.saveTx();
+        await wait(() => /titleTranslation:/.test(duringSchedule.getField('extra')));
+        check('ordinary imports still auto translate while fixed RSS scheduling is active', true);
+        set('libraryBackfillEnabled', false);
+
+        refreshClock = Date.parse('2026-12-08T19:00:00+08:00');
+        const beforeWake = (await state()).feedChecks;
+        await testScheduler.check('wake'); await testScheduler.check('wake');
+        check('missed evening slot catch-up executes once', (await state()).feedChecks === beforeWake + 1);
+        check('native feed intervals remain unchanged', JSON.stringify(oldIntervals) === JSON.stringify(Zotero.Feeds.getAll().map(f => [f.id, f.refreshInterval])));
+    } finally {testScheduler.stop();}
+    check('scheduler unload restores native methods and cancels timers', Object.keys(nativeMethods).every(key => Zotero.Feeds[key] === nativeMethods[key]) && refreshTimers.size === 0);
+    set('rssBackfillEnabled', false);
+    set('rssFixedRefreshEnabled', true);
+    const beijing = Date.now() + 8 * 3600000;
+    const midnight = Math.floor(beijing / 86400000) * 86400000 - 8 * 3600000;
+    set('rssRefreshLastSlot', String(Date.now() >= midnight + 18 * 3600000 ? midnight + 18 * 3600000
+        : Date.now() >= midnight + 12 * 3600000 ? midnight + 12 * 3600000 : midnight - 6 * 3600000));
     const libraryRestart = new Zotero.Item('journalArticle'); libraryRestart.setField('title', 'library-restart-fixture English paper'); await libraryRestart.saveTx();
     set('libraryBackfillEnabled', true);
     const restart = new Zotero.FeedItem('journalArticle'); restart.libraryID = feed.id;

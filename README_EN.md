@@ -1,6 +1,6 @@
 # Zotero Title Translator
 
-RSS backfill build: `0.3.12.4`. See [delivery notes](docs/RSS-交付说明.md). Same add-on ID and preferences; automatic updates disabled. Source synchronization to [the user's repository](https://github.com/SuperLabKing/Zotero-Title-Translator-Optimized) is explicitly authorized; no upstream submission or GitHub Release.
+RSS backfill build (fixed refresh at 12:00/18:00 Beijing time): `0.3.12.5`. See [delivery notes](docs/RSS-交付说明.md). Same add-on ID and preferences; automatic updates disabled. Source synchronization to [the user's repository](https://github.com/SuperLabKing/Zotero-Title-Translator-Optimized) is explicitly authorized; no upstream submission or GitHub Release.
 
 English | [中文](README.md)
 

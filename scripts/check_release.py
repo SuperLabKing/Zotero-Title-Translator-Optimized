@@ -108,6 +108,8 @@ def check_dist(version: str) -> None:
                 fail('Custom XPI is missing translation progress module')
             if 'request-diagnostics.js' not in archive.namelist():
                 fail('Custom XPI is missing request diagnostics module')
+            if 'rss-refresh-scheduler.js' not in archive.namelist():
+                fail('Custom XPI is missing RSS refresh scheduler')
             if updates.exists():
                 fail('Custom build must not contain a public updates.json')
             return

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Zotero 标题翻译（RSS 与文库补译版）",
-  "version": "0.3.12.4",
+  "version": "0.3.12.5",
   "description": "Zotero 9/10 文献标题与摘要翻译插件：支持侧边栏译文相邻显示、分类和自动翻译、术语集合及 PDF2zh Next 术语桥接。",
   "author": "zhouyi654",
   "applications": {
