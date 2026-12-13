@@ -6,9 +6,7 @@ const ZTT_PLUGIN_ID = "zotero-title-translator@zhouyi654.github.io";
 const ZTT_PREF_PREFIX = "extensions.zotero.titleTranslator.";
 const ZTT_COLUMN_DATA_KEY = "titleTranslation";
 const ZTT_MIGRATION_VERSION = 6;
-const ZTT_PDF_TRANSLATE_PLUGIN_ID = "zoteropdftranslate@euclpts.com";
 const ZTT_TITLE_INFO_ROW_ID = "titleTranslation";
-const ZTT_ABSTRACT_INFO_ROW_ID = "abstractTranslation";
 
 async function startup({ id, version, rootURI }, reason) {
     await Zotero.initializationPromise;
@@ -117,8 +115,7 @@ function createTitleTranslator(rootURI) {
     let pdf2zhHookRetryGeneration = 0;
     let lastPdf2zhBridgeWarning = "";
     let lastPdf2zhBridgeSuccessSignature = "";
-    let sidebarRowReorderGeneration = 0;
-    let sidebarRowReorderState = null;
+    let titleInfoRow = null;
 
     const menuIconURI = rootURI + "icons/menu.svg";
 
@@ -2988,168 +2985,66 @@ function createTitleTranslator(rootURI) {
         }
     }
 
-    function findTranslateForZoteroInfoRow(rowID) {
-        const manager = Zotero.ItemPaneManager?._infoRowManager;
-        const cache = manager?._optionsCache;
-        if (!cache) {
-            return null;
-        }
-
-        for (const [key, option] of Object.entries(cache)) {
-            if (!option || option.pluginID !== ZTT_PDF_TRANSLATE_PLUGIN_ID) {
-                continue;
+    function registerTitleInfoRow() {
+        if (titleInfoRow || !Zotero.ItemPaneManager?.registerInfoRow) return;
+        titleInfoRow = Zotero.ItemPaneManager.registerInfoRow({
+            pluginID: ZTT_PLUGIN_ID,
+            rowID: ZTT_TITLE_INFO_ROW_ID,
+            label: { l10nID: "ztt-info-title-translation", text: "标题翻译" },
+            position: "start",
+            editable: true,
+            onItemChange({item, editable, setEnabled, setEditable}) {
+                setEnabled(!!item?.isRegularItem?.() && !item.deleted);
+                setEditable(!!editable && isEditableRegularItem(item));
+            },
+            onGetData({item}) {
+                if (!item?.isRegularItem?.() || item.deleted) return "";
+                return ZoteroTitleTranslatorCore.readTranslation(item.getField("extra") || "");
+            },
+            onSetData({item, editable, value}) {
+                if (!pluginActive || !editable || !isEditableRegularItem(item)) return;
+                saveTitleInfoRow(item, value).catch(logError);
             }
-            const optionRowID = String(option.rowID || "");
-            if (
-                optionRowID === rowID
-                || String(key).endsWith(`-${rowID}`)
-                || String(key).endsWith(`.${rowID}`)
-            ) {
-                return {
-                    key,
-                    option: { ...option }
-                };
-            }
-        }
-        return null;
+        });
     }
 
-    function safelyRegisterInfoRow(option) {
+    async function saveTitleInfoRow(item, value) {
+        const core = ZoteroTitleTranslatorCore;
+        const before = item.getField("extra") || "";
+        const edited = core.normalizeOneLine(value);
+        if (edited === core.readTranslation(before)) return;
         try {
-            return Zotero.ItemPaneManager.registerInfoRow(option);
-        }
-        catch (error) {
-            logError(error);
-            return false;
-        }
-    }
-
-    function safelyUnregisterInfoRow(rowKey) {
-        if (!rowKey) {
-            return false;
-        }
-        try {
-            return Zotero.ItemPaneManager.unregisterInfoRow(rowKey);
-        }
-        catch (error) {
-            logError(error);
-            return false;
-        }
-    }
-
-    function refreshSidebarTranslationRows(...rowKeys) {
-        for (const rowKey of rowKeys) {
-            if (!rowKey) continue;
-            try {
-                Zotero.ItemPaneManager.refreshInfoRow(rowKey);
-            }
+            if (!edited && !confirm(Zotero.getMainWindow(), "清除标题译文",
+                "是否清除该条目的现有译题？", "清除")) return;
+            const next = edited ? core.writeTranslation(before, edited) : core.clearTranslation(before);
+            if (!pluginActive || !isEditableRegularItem(item) || (item.getField("extra") || "") !== before) return;
+            item.setField("extra", next);
+            try { await item.saveTx(); }
             catch (error) {
-                logError(error);
+                if (item.getField("extra") === next) item.setField("extra", before);
+                throw error;
             }
+            Zotero.ItemTreeManager.refreshColumns();
+        } finally {
+            if (titleInfoRow) Zotero.ItemPaneManager.refreshInfoRow(titleInfoRow);
         }
     }
 
-    function reorderTranslateForZoteroInfoRows() {
-        if (
-            !pluginActive
-            || sidebarRowReorderState
-            || !Zotero.ItemPaneManager?.registerInfoRow
-        ) {
-            return Boolean(sidebarRowReorderState);
-        }
-
-        const titleRow = findTranslateForZoteroInfoRow(
-            ZTT_TITLE_INFO_ROW_ID
-        );
-        const abstractRow = findTranslateForZoteroInfoRow(
-            ZTT_ABSTRACT_INFO_ROW_ID
-        );
-        if (!titleRow || !abstractRow) {
-            return false;
-        }
-
-        const originalTitle = {
-            key: titleRow.key,
-            option: { ...titleRow.option }
-        };
-        const originalAbstract = {
-            key: abstractRow.key,
-            option: { ...abstractRow.option }
-        };
-
-        // Re-register both rows in one group. Zotero keeps registration order
-        // within the same `position`, so the abstract row follows the title row.
-        safelyUnregisterInfoRow(originalAbstract.key);
-        safelyUnregisterInfoRow(originalTitle.key);
-
-        const titleKey = safelyRegisterInfoRow({
-            ...originalTitle.option,
-            position: "start"
-        });
-        const abstractKey = safelyRegisterInfoRow({
-            ...originalAbstract.option,
-            position: "start"
-        });
-
-        if (!titleKey || !abstractKey) {
-            safelyUnregisterInfoRow(titleKey);
-            safelyUnregisterInfoRow(abstractKey);
-            safelyRegisterInfoRow(originalTitle.option);
-            safelyRegisterInfoRow(originalAbstract.option);
-            return false;
-        }
-
-        sidebarRowReorderState = {
-            titleKey,
-            abstractKey,
-            originalTitle,
-            originalAbstract
-        };
-        refreshSidebarTranslationRows(titleKey, abstractKey);
-        log(
-            "已将 Translate for Zotero 的摘要翻译移动到标题翻译下方。"
-        );
-        return true;
-    }
-
-    function restoreTranslateForZoteroInfoRows() {
-        const state = sidebarRowReorderState;
-        if (!state) {
-            return;
-        }
-        sidebarRowReorderState = null;
-
-        safelyUnregisterInfoRow(state.abstractKey);
-        safelyUnregisterInfoRow(state.titleKey);
-
-        const titleKey = safelyRegisterInfoRow(
-            state.originalTitle.option
-        );
-        const abstractKey = safelyRegisterInfoRow(
-            state.originalAbstract.option
-        );
-        refreshSidebarTranslationRows(titleKey, abstractKey);
-    }
-
-    async function scheduleSidebarTranslationRowReorder() {
-        const generation = ++sidebarRowReorderGeneration;
-        for (let attempt = 0; attempt < 20; attempt++) {
-            if (
-                !pluginActive
-                || generation !== sidebarRowReorderGeneration
-                || sidebarRowReorderState
-            ) {
-                return;
-            }
-            if (reorderTranslateForZoteroInfoRows()) {
-                return;
-            }
-            await Zotero.Promise.delay(attempt < 5 ? 500 : 1500);
-        }
-        log(
-            "未检测到 Translate for Zotero 的标题/摘要信息行，"
-            + "未执行侧边栏排序。"
-        );
+    function installTitleInfoStyle(window) {
+        if (!titleInfoRow) return;
+        window.MozXULElement.insertFTLIfNeeded("ztt-info.ftl");
+        const style = window.document.createElementNS("http://www.w3.org/1999/xhtml", "style");
+        style.id = "ztt-title-info-style";
+        const own = '[data-custom-row-id="' + window.CSS.escape(titleInfoRow) + '"]:not([hidden])';
+        // Scope deduplication to a single info box. Never unregister another plugin's rows.
+        const table = 'info-box #info-table:has(> ' + own + ')';
+        const peer = table + ' > [data-custom-row-id^="zoteropdftranslate"]';
+        style.textContent = [
+            table + ' > ' + own + ' { order: -2; }',
+            peer + '[data-custom-row-id$="-titleTranslation"] { display: none !important; }',
+            peer + '[data-custom-row-id$="-abstractTranslation"] { order: -1; }'
+        ].join('\n');
+        window.document.documentElement.appendChild(style);
     }
 
     function registerOfficialMenus() {
@@ -3325,7 +3220,7 @@ function createTitleTranslator(rootURI) {
     async function onMainWindowLoad(window) {
         if (!window || windowState.has(window)) return;
         installPdf2zhBridgeHook();
-        scheduleSidebarTranslationRowReorder().catch(logError);
+        installTitleInfoStyle(window);
 
         const document = window.document;
         const itemPopup = document.getElementById("zotero-itemmenu");
@@ -3462,6 +3357,7 @@ function createTitleTranslator(rootURI) {
     }
 
     function onMainWindowUnload(window) {
+        window.document.getElementById("ztt-title-info-style")?.remove();
         const state = windowState.get(window);
         if (!state) return;
 
@@ -3541,7 +3437,7 @@ function createTitleTranslator(rootURI) {
         rss.start();
         rssRefreshScheduler.start().catch(logError);
         schedulePdf2zhBridgeHook().catch(logError);
-        scheduleSidebarTranslationRowReorder().catch(logError);
+        registerTitleInfoRow();
         Zotero.Promise.delay(1000)
             .then(() => migrateLegacyTitleTranslationFields())
             .catch(logError);
@@ -3554,8 +3450,10 @@ function createTitleTranslator(rootURI) {
     }
 
     async function shutdown() {
-        sidebarRowReorderGeneration++;
-        restoreTranslateForZoteroInfoRows();
+        if (titleInfoRow) {
+            Zotero.ItemPaneManager.unregisterInfoRow(titleInfoRow);
+            titleInfoRow = null;
+        }
         pluginActive = false;
         translationCancelGeneration++; progressCloseGeneration++;
         progressPanel?.remove(); progressPanel = null;

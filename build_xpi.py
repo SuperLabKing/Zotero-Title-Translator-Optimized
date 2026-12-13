@@ -71,6 +71,8 @@ def build() -> Path:
             "translation-progress.js",
             "request-diagnostics.js",
             "rss-refresh-scheduler.js",
+            "locale/zh-CN/ztt-info.ftl",
+            "locale/en-US/ztt-info.ftl",
             "prefs.js",
             "content/preferences.xhtml",
             "content/preferences.js",

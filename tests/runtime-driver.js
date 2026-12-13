@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.6', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.7', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -40,6 +40,8 @@ async function run() {
         check('full Zotero restart startup backfill', true);
         const regular = await Zotero.Items.getAll(Zotero.Libraries.userLibraryID, true, false);
         await Zotero.Items.loadDataTypes(regular, ['itemData']);
+        const savedSidebar = regular.find(i => i.getField('title') === 'Sidebar fixture');
+        check('native edit persists after full restart', savedSidebar?.getField('extra').includes('人工校正译题'));
         const libraryLast = regular.find(i => i.getField('title').includes('library-restart-fixture'));
         await wait(() => /titleTranslation:/.test(libraryLast.getField('extra')));
         check('full restart backfills ordinary library history', true);
@@ -56,6 +58,50 @@ async function run() {
     set('libraryBackfillEnabled', false);
     set('rssDailyLimit', 100); set('rssBatchLimit', 20); set('autoTranslateOnAdd', true);
     set('autoTranslateDelaySeconds', 1);
+    set('autoTranslateOnAdd', false);
+    const sidebarItem = new Zotero.Item('journalArticle');
+    sidebarItem.setField('title', 'Sidebar fixture');
+    sidebarItem.setField('extra', 'titleTranslation: 历史译题\nabstractTranslation: 保留摘要\nDOI: 10/local');
+    await sidebarItem.saveTx();
+    const win = Zotero.getMainWindow();
+    await win.ZoteroPane.selectItem(sidebarItem.id);
+    const box = win.document.querySelector('info-box');
+    const row = () => box.querySelector('[data-custom-row-id^="zotero-title-translator"][data-custom-row-id$="-titleTranslation"]');
+    await wait(() => box.item?.id === sidebarItem.id);
+    box._section.open = true;
+    box.render();
+    box.renderCustomRows();
+    check('built-in title row renders without peer', !!row(), [...box.querySelectorAll('[data-custom-row-id]')].map(n => n.dataset.customRowId));
+    const value = row().querySelector('.value');
+    check('existing translation visible in native editor', value.value === '历史译题', value.value);
+    const label = row().querySelector('[data-l10n-id]');
+    await win.document.l10n.translateElements([label]);
+    check('native row label localized', /标题翻译|Title Translation/.test(label.textContent), label.textContent);
+    const peer = Zotero.ItemPaneManager.registerInfoRow({
+        pluginID: 'zoteropdftranslate@euclpts.com', rowID: 'titleTranslation',
+        label: {l10nID: 'ztt-info-title-translation'}, position: 'start', editable: true,
+        onGetData: () => 'peer'
+    });
+    box.renderCustomRows();
+    const peerNode = box.querySelector('[data-custom-row-id="' + win.CSS.escape(peer) + '"]');
+    check('duplicate peer hidden while native title remains visible', !!peerNode && win.getComputedStyle(peerNode).display === 'none' && win.getComputedStyle(row()).display !== 'none', peer);
+    const abstractPeer = Zotero.ItemPaneManager.registerInfoRow({
+        pluginID: 'zoteropdftranslate@euclpts.com', rowID: 'abstractTranslation',
+        label: {l10nID: 'ztt-info-title-translation'}, position: 'afterCreators',
+        onGetData: () => 'abstract'
+    });
+    box.renderCustomRows();
+    const abstractNode = box.querySelector('[data-custom-row-id="' + win.CSS.escape(abstractPeer) + '"]');
+    check('peer abstract remains visible after built-in title', win.getComputedStyle(abstractNode).display !== 'none'
+        && win.getComputedStyle(abstractNode).order === '-1' && win.getComputedStyle(row()).order === '-2');
+    Zotero.ItemPaneManager.unregisterInfoRow(abstractPeer);
+    Zotero.ItemPaneManager.unregisterInfoRow(peer);
+    value.value = '人工校正译题';
+    await box.hideEditor(value);
+    await wait(() => sidebarItem.getField('extra').includes('人工校正译题'));
+    await Zotero.DB.waitForTransaction();
+    check('native edit preserves other fields', sidebarItem.getField('extra').includes('保留摘要') && sidebarItem.getField('extra').includes('10/local') && sidebarItem.getField('title') === 'Sidebar fixture');
+    set('autoTranslateOnAdd', true);
     const feed = new Zotero.Feed({ name: 'RSS isolated test', url: base + '/feed', refreshInterval: 1440, cleanupReadAfter: 365, cleanupUnreadAfter: 365 });
     await feed.saveTx(); await feed.updateFeed();
     let items = await Zotero.Items.getAll(feed.id, true, false);
@@ -64,7 +110,9 @@ async function run() {
     for (const n of [3, 4]) { find(n).setField('dateAdded', Zotero.Date.dateToSQL(new Date(Date.now() - (n === 3 ? 7 : 30) * 86400000), true)); await find(n).saveTx(); }
     find(5).setField('extra', 'titleTranslation: 原有标题译文\nabstractTranslation: 原有摘要译文\nDOI: 10/local'); await find(5).saveTx();
     set('rssBackfillEnabled', true);
-    await addon.disable(); await addon.enable(); await wait(() => Zotero.ZoteroTitleTranslator);
+    await addon.disable();
+    check('built-in row and style removed on disable', !win.document.getElementById('ztt-title-info-style') && !Zotero.ItemPaneManager.customInfoRowData.options.some(o => o.rowID.startsWith('zotero-title-translator')));
+    await addon.enable(); await wait(() => Zotero.ZoteroTitleTranslator);
     await wait(() => Zotero.ZoteroTitleTranslator.getTranslationProgress().total >= 4);
     const liveProgress = Zotero.ZoteroTitleTranslator.getTranslationProgress();
     const progressWindow = Zotero.getMainWindow();
