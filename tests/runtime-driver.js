@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.5', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.6', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -123,9 +123,19 @@ async function run() {
         await Zotero.Promise.delay(1000);
         check('HTTP failure leaves source intact', !/titleTranslation:/.test(eleventh.getField('extra')));
         check('progress shows actual failure reason', Zotero.ZoteroTitleTranslator.getTranslationProgress().lastError.includes('500'));
+        check('custom thinking parameter omitted by default', (await state()).thinking === null);
+        set('customDisableThinking', true);
+        await state({truncateNext: true});
+        await Zotero.ZoteroTitleTranslator.backfillRSS();
+        await wait(() => Zotero.ZoteroTitleTranslator.getRequestDiagnostics().failures.some(e => e.category === 'incomplete'));
+        check('truncated Chinese title not saved', !/titleTranslation:/.test(eleventh.getField('extra')));
+        check('custom opt-in sends disabled thinking', (await state()).thinking?.type === 'disabled');
+        await state({mixedNext: true});
         await Zotero.ZoteroTitleTranslator.backfillRSS();
         await wait(() => /titleTranslation:/.test(eleventh.getField('extra')));
-        check('manual finite retry succeeds', await count() === beforeCancel + 2);
+        check('only final title saved without thinking', eleventh.getField('extra').includes('有效中文译题') && !eleventh.getField('extra').includes('模拟思考'));
+        check('manual finite retry succeeds', await count() === beforeCancel + 3);
+        set('customDisableThinking', false);
         await Zotero.ZoteroTitleTranslator.flushRequestDiagnostics();
         const diagnostics = Zotero.ZoteroTitleTranslator.getRequestDiagnostics();
         const failed = diagnostics.failures.find(e => e.status === 500);

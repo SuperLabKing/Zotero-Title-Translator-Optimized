@@ -38,6 +38,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/control': state.update(payload); return self.send(state)
         if self.path == '/v1/chat/completions':
             state['calls'] += 1
+            state['thinking'] = payload.get('thinking')
+            if state.pop('truncateNext', False):
+                return self.send({'choices': [{'finish_reason': 'length', 'message': {'content': '不能保存的半句'}}]})
+            if state.pop('mixedNext', False):
+                return self.send({'choices': [{'finish_reason': 'stop', 'message': {'content': '<think>模拟思考</think>有效中文译题'}}]})
             if state['failNext']:
                 state['failNext'] -= 1; return self.send({'error': {'message': 'Local simulated failure'}}, status=500)
             return self.send({'choices': [{'message': {'content': '本地模拟研究标题译文'}}]})

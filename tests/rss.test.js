@@ -188,6 +188,17 @@ async function test() {
     await api.executeTranslationBatch(null, api.classifyItems([forceItem], true), 'test');
     assert.equal(forceRequests, 1); assert.ok(forceItem.getField('extra').includes('主动重新翻译'));
     assert.ok(forceItem.getField('extra').includes('DOI: 10/local'));
+    const originalLogError = context.Zotero.logError;
+    const rejectedTitles = [];
+    context.Zotero.logError = error => rejectedTitles.push(error);
+    for (const [content, finish_reason] of [['<think>模拟分析</think>', 'stop'], ['部分中文译文', 'length'], ['思考过程：模拟分析', 'stop']]) {
+        const before = forceItem.getField('extra');
+        api.setRequest(async () => core.extractGenericChatTranslation({choices: [{message: {content}, finish_reason}]}));
+        await api.executeTranslationBatch(null, api.classifyItems([forceItem], true), 'test');
+        assert.equal(forceItem.getField('extra'), before, 'failed force translation must preserve the entire Extra field');
+    }
+    context.Zotero.logError = originalLogError;
+    assert.equal(rejectedTitles.length, 3);
     const cancelledManual = fixture(106);
     let release;
     api.setRequest(() => new Promise(resolve => {release = resolve;}));

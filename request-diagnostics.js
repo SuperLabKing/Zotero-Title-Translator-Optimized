@@ -10,7 +10,9 @@
         }
         const text = chain.map(e => `${e.name || ''} ${e.message || ''}`).join(' ');
         let category = 'unknown', summary = '未分类错误';
-        if (status === 429) {category = 'rate_limit'; summary = '服务限流（HTTP 429）';}
+        if (/翻译输出被截断/.test(text)) {category = 'incomplete'; summary = '译文被截断或未正常结束，未保存';}
+        else if (/未取得可信的最终译题/.test(text)) {category = 'invalid_title'; summary = '疑似思考内容或缺少中文译题，未保存';}
+        else if (status === 429) {category = 'rate_limit'; summary = '服务限流（HTTP 429）';}
         else if (status === 401 || status === 403) {category = 'authentication'; summary = `鉴权或权限错误（HTTP ${status}）`;}
         else if (status === 402) {category = 'quota'; summary = '账户额度不足（HTTP 402）';}
         else if (status >= 500) {category = 'server'; summary = `服务端错误（HTTP ${status}）`;}

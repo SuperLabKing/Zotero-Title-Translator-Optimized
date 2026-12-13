@@ -1732,7 +1732,7 @@ function createTitleTranslator(rootURI) {
             timeoutMs
         );
         return ZoteroTitleTranslatorCore
-            .extractGenericChatTranslation(data);
+            .extractGenericChatTranslation(data, contentKind);
     }
 
     async function requestTranslationOnce(
@@ -1985,6 +1985,8 @@ function createTitleTranslator(rootURI) {
                     baseURL: pref("customBaseURL", ""),
                     apiKey: pref("customApiKey", ""),
                     model: pref("customModel", ""),
+                    extra: pref("customDisableThinking", false)
+                        ? { thinking: { type: "disabled" } } : {},
                     title,
                     timeoutMs,
                     terminologyEntries,

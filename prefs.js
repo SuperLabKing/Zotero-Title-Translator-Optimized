@@ -53,6 +53,7 @@ pref("extensions.zotero.titleTranslator.openaiBaseURL", "https://api.openai.com/
 
 pref("extensions.zotero.titleTranslator.customApiKey", "");
 pref("extensions.zotero.titleTranslator.customModel", "");
+pref("extensions.zotero.titleTranslator.customDisableThinking", false);
 pref("extensions.zotero.titleTranslator.customBaseURL", "");
 
 // 0.2 及更早版本的兼容字段，仅用于迁移

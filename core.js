@@ -1268,7 +1268,23 @@
         };
     }
 
-    function extractGenericChatTranslation(responseData) {
+    function checkFinalTitle(value) {
+        if (typeof value !== "string") throw new Error("未返回有效译题");
+        const text = decodeHTMLEntities(value).replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+        // Discard only explicitly delimited reasoning. Reject ambiguous boundaries.
+        const body = text.replace(/^\s*<(think|thinking|reasoning|analysis)>\s*[\s\S]*?<\/\1>\s*/i, "");
+        if (!body.trim()
+            || /<\s*\/?\s*(?:think|thinking|reasoning|analysis|thought|reflection)\b|<\|(?:channel|start|end)\|>/i.test(body)
+            || /(?:^|\n)\s*(?:[#*>\s-]*)(?:analysis|reasoning|thinking|thought process|chain of thought|思考(?:过程)?|分析(?:过程)?|推理(?:过程)?|思维链|内心独白)\s*(?:[:：]|\n|$)/i.test(body)
+            || /^(?:我(?:们)?(?:需要|应该|先|要把|来翻译)|首先[，,]?\s*(?:我|需要|分析)|用户(?:要求|希望|想要|提供)|这个标题(?:的意思|可以翻译)|(?:okay|ok|alright|first)[,.! ]+\s*(?:I|we|let|the user)|(?:I|we)\s+(?:need to|should|must|will translate)|let me |the user (?:wants|asks|has)|the (?:original )?title (?:is|means)|here(?:'s| is) the translation)/i.test(body.trim())
+            || /(?:^|\n)\s*(?:最终译文|最终答案|最终翻译|final answer|final translation)\s*[:：]/i.test(body)
+            || !/[\u3400-\u9fff]/.test(body)) {
+            throw new Error("未取得可信的最终译题，可能包含思考内容");
+        }
+        return body;
+    }
+
+    function extractGenericChatTranslation(responseData, contentKind = "title") {
         if (responseData?.error) {
             const message =
                 responseData.error?.message
@@ -1277,6 +1293,15 @@
             throw new Error(normalizeOneLine(message));
         }
 
+        const choice = responseData?.choices?.[0];
+        const finish = choice?.finish_reason ?? choice?.stop_reason ?? responseData?.finish_reason ?? responseData?.stop_reason;
+        if ((finish != null && !["stop", "end_turn", "stop_sequence", "completed"].includes(finish))
+            || (choice && "finish_reason" in choice && choice.finish_reason == null)
+            || (finish == null && contentKind === "title" && responseData?.usage?.completion_tokens >= 256)
+            || responseData?.incomplete_details || ["incomplete", "failed", "in_progress"].includes(responseData?.status)
+            || choice?.message?.refusal || choice?.message?.tool_calls?.length) {
+            throw new Error("翻译输出被截断或未正常结束");
+        }
         const content =
             responseData?.choices?.[0]?.message?.content
             ?? responseData?.output?.text
@@ -1285,11 +1310,12 @@
 
         const value = Array.isArray(content)
             ? content
-                .map(part => part?.text ?? part?.content ?? "")
+                .filter(part => !part?.type || ["text", "output_text"].includes(part.type))
+                .map(part => typeof part === "string" ? part : part?.text ?? part?.content ?? "")
                 .join("")
             : content;
 
-        return cleanTranslation(value);
+        return cleanTranslation(contentKind === "title" ? checkFinalTitle(value) : value);
     }
 
     function extractMyMemoryTranslation(responseData) {
