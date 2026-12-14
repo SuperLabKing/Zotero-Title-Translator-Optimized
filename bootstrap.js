@@ -120,8 +120,13 @@ function createTitleTranslator(rootURI) {
     const menuIconURI = rootURI + "icons/menu.svg";
 
     function aiPrompt(kind) {
-        const key = kind === "abstract" ? "aiAbstractPrompt" : "aiTitlePrompt";
-        return String(pref(key, "") || "").trim() || ZoteroTitleTranslatorCore.defaultAIPrompt(kind);
+        if (kind === "abstract") {
+            return String(pref("aiAbstractPrompt", "") || "").trim()
+                || ZoteroTitleTranslatorCore.defaultAIPrompt(kind);
+        }
+        return ZoteroTitleTranslatorCore.composeTitlePrompt(
+            pref("aiTitlePrompt", ""), pref("aiTitleExamples", "@auto")
+        );
     }
 
     function pref(name, fallback) {

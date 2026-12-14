@@ -1,0 +1,368 @@
+{
+  "version": "10.0.10",
+  "checks": [
+    {
+      "name": "installed custom XPI",
+      "passed": true,
+      "detail": "0.3.12.10"
+    },
+    {
+      "name": "only current provider visible",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "all provider panels switch",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "prompt tab visible alone",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "examples separate from prompt",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "independent prompt preferences",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "prompt reset preserves custom examples",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "blank examples stay disabled",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "example reset preserves prompt",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "reset restores editable defaults",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "built-in title row renders without peer",
+      "passed": true,
+      "detail": [
+        "zotero-title-translator\\@zhouyi654\\.github\\.io-titleTranslation"
+      ]
+    },
+    {
+      "name": "existing translation visible in native editor",
+      "passed": true,
+      "detail": "历史译题"
+    },
+    {
+      "name": "native row label localized",
+      "passed": true,
+      "detail": "标题翻译"
+    },
+    {
+      "name": "duplicate peer hidden while native title remains visible",
+      "passed": true,
+      "detail": "zoteropdftranslate\\@euclpts\\.com-titleTranslation"
+    },
+    {
+      "name": "peer abstract remains visible after built-in title",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "native edit preserves other fields",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "feed fixture creation",
+      "passed": true,
+      "detail": 6
+    },
+    {
+      "name": "built-in row and style removed on disable",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "live auto progress shows the full queue without taking focus",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "completed auto progress matches saved translations",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "startup: new/day-3 publication and receipt-day-7/day-30",
+      "passed": true,
+      "detail": 4
+    },
+    {
+      "name": "Chinese and existing translations skipped",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "refresh preserves title and abstract translations",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "refresh does not duplicate API requests",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "RSS metadata flag untouched",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "default Chinese title prompt with three examples",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "manual refresh new item auto translation",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "custom title prompt independent of abstract and without injected examples",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "restored default prompt",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "refresh completion backfill without add trigger",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "scheduled refresh implementation and event dedup",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "independent examples sent once",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "disabled master prevents automatic requests",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "manual button with master disabled",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "progress panel cancel button cancels the queue",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "cancel queued requests",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "HTTP failure leaves source intact",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "progress shows actual failure reason",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "custom thinking parameter omitted by default",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "truncated Chinese title not saved",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "custom opt-in sends disabled thinking",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "only final title saved without thinking",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "manual finite retry succeeds",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "diagnostics classify actual HTTP error and manual mode",
+      "passed": true,
+      "detail": {
+        "sequence": 9,
+        "at": "2026-12-14T01:49:28.617Z",
+        "provider": "custom",
+        "mode": "manual-backfill",
+        "kind": "title",
+        "inputFingerprint": "63503d6911d142a5bfdb84e91bfb0e55a5533fb1e7abab0778cb8818b46fe263",
+        "timeoutMs": 60000,
+        "activeAtStart": 1,
+        "durationMs": 13,
+        "outcome": "failure",
+        "status": 500,
+        "category": "server",
+        "summary": "服务端错误（HTTP 500）"
+      }
+    },
+    {
+      "name": "diagnostics correlate failed and successful title without storing text",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "bounded diagnostics written only to isolated profile",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary import automation preserved",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary history progress total spans all batches",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "multi-batch progress reaches completion",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary history across automatic batches, ignoring old daily limit 2",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "existing ordinary translation preserved",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "new ordinary title uses one shared queue with old auto enabled",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary modify event catches late metadata",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "left-tree menu visible: 翻译此分类中的未翻译标题（含子分类）",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "collection command includes descendants, deduplicates and excludes outside items",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "left-tree menu visible: 翻译此订阅中的未翻译标题",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "subscription command translates only the right-clicked feed",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "left-tree menu visible: 翻译全部 RSS 订阅中的未翻译标题",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "subscriptions header command translates all feed candidates",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "original item translate and force-retranslate menus retained",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "native auto refresh suppressed between fixed slots",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "noon fixed round fetches and auto translates new RSS exactly once",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "one failed subscription does not block the others",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "scheduled refresh preserves existing title and abstract translations",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "manual peak-time refresh translates new items immediately without moving fixed slots",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "ordinary imports still auto translate while fixed RSS scheduling is active",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "missed evening slot catch-up executes once",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "native feed intervals remain unchanged",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "scheduler unload restores native methods and cancels timers",
+      "passed": true,
+      "detail": null
+    }
+  ],
+  "passed": true,
+  "calls": 28
+}

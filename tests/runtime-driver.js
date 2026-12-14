@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.9', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.10', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -86,11 +86,25 @@ async function run() {
         check('all provider panels switch', provider.options.length === 13);
         event(doc.querySelector('[aria-controls="ztt-page-prompts"]'), 'click');
         check('prompt tab visible alone', !get('page-prompts').hidden && get('page-common').hidden);
+        const examples = get('title-examples');
+        check('examples separate from prompt', examples.value.includes('调控基因组学')
+            && !get('title-prompt').value.includes('调控基因组学'));
+        examples.value = 'TEST_EXAMPLE\n示例';
+        event(examples, 'input');
         get('abstract-prompt').value = 'TEST_ABSTRACT';
         event(get('abstract-prompt'), 'input');
         event(get('title-original'), 'click');
         check('independent prompt preferences', Zotero.Prefs.get(prefix + 'aiTitlePrompt', true).startsWith('Translate the academic')
             && Zotero.Prefs.get(prefix + 'aiAbstractPrompt', true) === 'TEST_ABSTRACT');
+        event(get('title-default'), 'click');
+        check('prompt reset preserves custom examples', Zotero.Prefs.get(prefix + 'aiTitleExamples', true) === examples.value);
+        examples.value = '';
+        event(examples, 'input');
+        check('blank examples stay disabled', Zotero.Prefs.get(prefix + 'aiTitleExamples', true) === '');
+        event(get('title-original'), 'click');
+        event(get('examples-default'), 'click');
+        check('example reset preserves prompt', examples.value.includes('调控基因组学')
+            && get('title-prompt').value.startsWith('Translate the academic'));
         event(get('title-default'), 'click');
         event(get('abstract-default'), 'click');
         check('reset restores editable defaults', get('title-prompt').value.includes('中文学术标题')
@@ -168,12 +182,14 @@ async function run() {
         return find(n);
     }
     check('default Chinese title prompt with three examples', (await state()).natural);
+    set('aiTitleExamples', '');
     set('aiTitlePrompt', 'TEST_TITLE_ONLY');
     set('aiAbstractPrompt', 'TEST_ABSTRACT_ONLY');
     const seventh = await add(7);
     await wait(() => /titleTranslation:/.test(seventh.getField('extra')));
     check('manual refresh new item auto translation', await count() === beforeRefresh + 1);
     check('custom title prompt independent of abstract and without injected examples', (await state()).custom);
+    set('aiTitleExamples', '@auto');
     set('aiTitlePrompt', '');
     set('aiAbstractPrompt', '');
     set('rssNewItems', false);
@@ -182,9 +198,12 @@ async function run() {
     check('restored default prompt', (await state()).natural);
     check('refresh completion backfill without add trigger', await count() === beforeRefresh + 2);
     set('rssNewItems', true);
+    set('aiTitleExamples', 'TEST_EXAMPLE');
     await state({ total: 9 }); await feed._updateFeed(); items = await Zotero.Items.getAll(feed.id, true, false);
     await wait(() => /titleTranslation:/.test(find(9).getField('extra')));
     check('scheduled refresh implementation and event dedup', await count() === beforeRefresh + 3);
+    check('independent examples sent once', (await state()).example);
+    set('aiTitleExamples', '@auto');
     const tenth = await add(10, false);
     await Zotero.Promise.delay(2000); const beforeManual = await count();
     check('disabled master prevents automatic requests', !/titleTranslation:/.test(tenth.getField('extra')));

@@ -579,22 +579,55 @@
         const natural = core.defaultAIPrompt(kind);
         const original = core.academicTranslationInstruction([], kind);
         const saved = String(Zotero.Prefs.get(PREF_PREFIX + key, true) || "");
-        field.value = saved.trim() ? saved : natural;
+        const isTitle = kind === "title";
+        const examplesKey = PREF_PREFIX + "aiTitleExamples";
+        const examples = element("ztt-title-examples");
+        const examplesStatus = element("ztt-examples-status");
+        let pendingSplit = false;
+        if (isTitle) {
+            const stored = Zotero.Prefs.get(examplesKey, true) ?? "@auto";
+            const parts = core.titlePromptParts(saved, stored);
+            field.value = parts.prompt;
+            examples.value = parts.examples;
+            pendingSplit = stored === "@auto";
+            examplesStatus.textContent = parts.examples ? "" : "未启用";
+            examples.addEventListener("input", () => save(true));
+            bindButton("ztt-examples-default", () => {
+                examples.value = core.defaultTitleExamples();
+                save(true);
+            });
+        }
+        else {
+            field.value = saved.trim() ? saved : natural;
+        }
 
         function describe() {
             const text = field.value.trim();
             status.textContent = !text ? "留空将使用中文默认"
                 : text === natural ? "中文默认" : text === original ? "原版英文" : "自定义";
         }
-        function save() {
+        function save(editingExamples = false) {
             try {
-                const text = field.value.trim();
-                Zotero.Prefs.set(PREF_PREFIX + key, text === natural ? "" : text, true);
-                describe();
-                status.textContent += " · 已保存";
+                // Preserve the other field on the first edit of a legacy combined prompt.
+                if (isTitle && (editingExamples || pendingSplit)) {
+                    Zotero.Prefs.set(examplesKey, examples.value.trim(), true);
+                }
+                if (!editingExamples || pendingSplit) {
+                    const text = field.value.trim();
+                    Zotero.Prefs.set(PREF_PREFIX + key, text === natural ? "" : text, true);
+                }
+                pendingSplit = false;
+                if (editingExamples) {
+                    examplesStatus.textContent = examples.value.trim() ? "已保存" : "未启用 · 已保存";
+                }
+                else {
+                    describe();
+                    status.textContent += " · 已保存";
+                }
             }
             catch {
-                status.textContent = "保存失败，请检查提示词长度";
+                const target = editingExamples ? examplesStatus : status;
+                target.textContent = "保存失败，请检查文本长度";
             }
         }
         function use(text) {
@@ -602,7 +635,7 @@
             save();
         }
         describe();
-        field.addEventListener("input", save);
+        field.addEventListener("input", () => save());
         field.addEventListener("blur", () => {
             if (!field.value.trim()) use(natural);
         });

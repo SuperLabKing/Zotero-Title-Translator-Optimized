@@ -532,6 +532,16 @@
         </div>
     </section>
     <section>
+        <h2><label for="ztt-title-examples">标题翻译示例</label></h2>
+        <p class="ztt-help" id="ztt-examples-help">每组先写原文，下一行写译文，组间空一行。仅翻译标题时发送，留空即可停用。</p>
+        <textarea class="ztt-prompt" id="ztt-title-examples" rows="8" spellcheck="false"
+            aria-describedby="ztt-examples-help" placeholder="可粘贴中英文对照，或恢复默认示例"></textarea>
+        <div class="ztt-action-row">
+            <button type="button" id="ztt-examples-default">恢复默认示例</button>
+            <span class="ztt-help" id="ztt-examples-status" role="status"></span>
+        </div>
+    </section>
+    <section>
         <h2><label for="ztt-abstract-prompt">摘要提示词</label></h2>
         <textarea class="ztt-prompt" id="ztt-abstract-prompt" rows="6" spellcheck="false"></textarea>
         <div class="ztt-action-row">

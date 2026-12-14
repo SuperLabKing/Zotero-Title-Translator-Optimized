@@ -54,6 +54,7 @@ pref("extensions.zotero.titleTranslator.openaiBaseURL", "https://api.openai.com/
 pref("extensions.zotero.titleTranslator.customApiKey", "");
 pref("extensions.zotero.titleTranslator.customModel", "");
 pref("extensions.zotero.titleTranslator.aiTitlePrompt", "");
+pref("extensions.zotero.titleTranslator.aiTitleExamples", "@auto");
 pref("extensions.zotero.titleTranslator.aiAbstractPrompt", "");
 pref("extensions.zotero.titleTranslator.customDisableThinking", false);
 pref("extensions.zotero.titleTranslator.customBaseURL", "");

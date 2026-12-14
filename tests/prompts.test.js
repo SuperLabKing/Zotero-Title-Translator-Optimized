@@ -27,10 +27,19 @@ for (const kind of ["title", "abstract"]) {
     assert.ok(local.messages[0].content.endsWith(source));
     assert.ok(core.defaultAIPrompt(kind).includes(kind === "abstract" ? "统计量" : "中文学术标题"));
 }
-const titlePrompt = core.defaultAIPrompt("title");
+const titlePrompt = core.composeTitlePrompt("");
+const plain = core.defaultAIPrompt("title");
+const examples = core.defaultTitleExamples();
+assert.deepEqual(core.titlePromptParts(titlePrompt), {prompt: plain, examples});
+assert.equal(core.composeTitlePrompt(titlePrompt), titlePrompt);
+assert.equal(core.composeTitlePrompt("legacy custom"), "legacy custom");
+assert.equal(core.composeTitlePrompt("", ""), plain);
+assert.equal(core.composeTitlePrompt("custom", "sample").endsWith("sample"), true);
+assert.equal(core.composeTitlePrompt("custom", "sample").startsWith("custom"), true);
 const abstractPrompt = core.defaultAIPrompt("abstract");
 for (const sample of ["调控基因组学", "药物反应预测框架", "组织再生的细胞起源"]) {
     assert.ok(titlePrompt.includes(sample));
+    assert.ok(!plain.includes(sample));
     assert.ok(!abstractPrompt.includes(sample));
 }
 const system = core.buildGenericChatPayload("mock", source, {}, terms, "title", titlePrompt).messages[0].content;
