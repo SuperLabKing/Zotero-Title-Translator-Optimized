@@ -119,6 +119,11 @@ function createTitleTranslator(rootURI) {
 
     const menuIconURI = rootURI + "icons/menu.svg";
 
+    function aiPrompt(kind) {
+        const key = kind === "abstract" ? "aiAbstractPrompt" : "aiTitlePrompt";
+        return String(pref(key, "") || "").trim() || ZoteroTitleTranslatorCore.defaultAIPrompt(kind);
+    }
+
     function pref(name, fallback) {
         const value = Zotero.Prefs.get(ZTT_PREF_PREFIX + name, true);
         return value === undefined || value === null ? fallback : value;
@@ -1711,7 +1716,8 @@ function createTitleTranslator(rootURI) {
             title,
             extra,
             terminologyEntries,
-            contentKind
+            contentKind,
+            aiPrompt(contentKind)
         );
         const headers = Object.assign(
             {},
@@ -1872,7 +1878,8 @@ function createTitleTranslator(rootURI) {
                             "en"
                         ),
                         terminologyEntries,
-                        contentKind
+                        contentKind,
+                        prompt: aiPrompt(contentKind)
                     }),
                     {},
                     timeoutMs
@@ -1953,7 +1960,8 @@ function createTitleTranslator(rootURI) {
                         .buildGeminiPayload(
                             title,
                             terminologyEntries,
-                            contentKind
+                            contentKind,
+                            aiPrompt(contentKind)
                         ),
                     {
                         "x-goog-api-key": String(

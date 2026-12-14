@@ -949,11 +949,21 @@
         return `${base}/models/${encodeURIComponent(cleanModel)}:generateContent`;
     }
 
+    function defaultAIPrompt(contentKind = "title") {
+        const task = contentKind === "abstract"
+            ? "将学术摘要完整译为简体中文。按原文顺序保留各段及小标题，理清指代和句间衔接，长句可按意群拆分。保留研究设计、统计量和所有限定条件。"
+            : "将学术论文标题译为简体中文。先厘清研究对象、方法和主要发现，再按中文学术标题的习惯组织语序。避免照搬英文修饰顺序、堆叠“的”或生硬套用被动句。";
+        return task
+            + "准确区分相关与因果，保留否定、比较方向和不确定性。使用通行术语，保留基因和蛋白符号、化学式、拉丁学名、缩写、数字和单位。"
+            + "忠实原意，不增删信息。只输出译文，不附原文、解释、思考过程或额外标签。";
+    }
+
     function academicTranslationInstruction(
         terminologyEntries = [],
-        contentKind = "title"
+        contentKind = "title",
+        prompt = ""
     ) {
-        const instruction = contentKind === "abstract"
+        const instruction = prompt.trim() || (contentKind === "abstract"
             ? (
                 "Translate the academic publication abstract into Simplified Chinese. "
                 + "Preserve sentence order, technical meaning, chemical formulas, gene "
@@ -968,7 +978,7 @@
                 + "drug names, abbreviations, units, trial names, uncertainty expressions, "
                 + "and meaningful punctuation. Do not add, omit, summarize, or explain. "
                 + "Return only the translated title without labels or quotation marks."
-            );
+            ));
         return instruction + terminologyInstruction(terminologyEntries);
     }
 
@@ -977,7 +987,8 @@
         title,
         extra = {},
         terminologyEntries = [],
-        contentKind = "title"
+        contentKind = "title",
+        prompt = ""
     ) {
         const cleanModel = requireValue(model, "尚未设置模型名称。");
         const cleanTitle = normalizeOneLine(title);
@@ -991,7 +1002,7 @@
                 messages: [
                     {
                         role: "system",
-                        content: academicTranslationInstruction(terminologyEntries, contentKind)
+                        content: academicTranslationInstruction(terminologyEntries, contentKind, prompt)
                     },
                     {
                         role: "user",
@@ -1011,7 +1022,8 @@
         title,
         extra = {},
         terminologyEntries = [],
-        contentKind = "title"
+        contentKind = "title",
+        prompt = ""
     ) {
         const cleanModel = requireValue(model, "尚未设置 Qwen-MT 模型。");
         const cleanTitle = normalizeOneLine(title);
@@ -1056,7 +1068,8 @@
             cleanTitle,
             extra,
             terminologyEntries,
-            contentKind
+            contentKind,
+            prompt
         );
     }
 
@@ -1193,7 +1206,8 @@
         sourceLanguageName = "English",
         sourceLanguageCode = "en",
         terminologyEntries = [],
-        contentKind = "title"
+        contentKind = "title",
+        prompt = ""
     }) {
         const cleanModel = requireValue(model, "尚未设置 Ollama 模型。");
         const cleanTitle = normalizeOneLine(title);
@@ -1213,7 +1227,7 @@
                     content:
                         `You are a professional ${sourceName} (${sourceCode}) `
                         + "to Chinese (Simplified) (zh-Hans) translator. "
-                        + academicTranslationInstruction(terminologyEntries, contentKind)
+                        + academicTranslationInstruction(terminologyEntries, contentKind, prompt)
                         + `\n\n\n${cleanTitle}`
                 }
             ];
@@ -1222,7 +1236,7 @@
             messages = [
                 {
                     role: "system",
-                    content: academicTranslationInstruction(terminologyEntries, contentKind)
+                    content: academicTranslationInstruction(terminologyEntries, contentKind, prompt)
                 },
                 {
                     role: "user",
@@ -1244,7 +1258,8 @@
     function buildGeminiPayload(
         title,
         terminologyEntries = [],
-        contentKind = "title"
+        contentKind = "title",
+        prompt = ""
     ) {
         const cleanTitle = normalizeOneLine(title);
         if (!cleanTitle) {
@@ -1253,7 +1268,7 @@
 
         return {
             system_instruction: {
-                parts: [{ text: academicTranslationInstruction(terminologyEntries, contentKind) }]
+                parts: [{ text: academicTranslationInstruction(terminologyEntries, contentKind, prompt) }]
             },
             contents: [
                 {
@@ -1922,6 +1937,7 @@
         buildChatEndpoint,
         buildQwenEndpoint,
         buildGeminiEndpoint,
+        defaultAIPrompt,
         academicTranslationInstruction,
         buildGenericChatPayload,
         buildQwenPayload,

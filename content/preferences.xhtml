@@ -1,13 +1,13 @@
-<div xmlns="http://www.w3.org/1999/xhtml" class="main-section">
+<div xmlns="http://www.w3.org/1999/xhtml" class="main-section" id="ztt-settings">
     <style>
         .ztt-grid {
             display: grid;
-            grid-template-columns: 220px minmax(360px, 1fr);
+            grid-template-columns: minmax(140px, 35%) minmax(0, 1fr);
             gap: 10px 14px;
             align-items: center;
             max-width: 940px;
         }
-        .ztt-grid input,
+        .ztt-grid input:not([type="checkbox"]),
         .ztt-grid select,
         .ztt-grid textarea {
             width: 100%;
@@ -70,11 +70,56 @@
         #ztt-pdf2zh-bridge-status[data-error="true"] {
             color: var(--color-red-70);
         }
-        code {
+        #ztt-settings code {
             user-select: text;
         }
+        #ztt-settings [hidden] { display: none !important; }
+        #ztt-settings section { margin-bottom: 20px; }
+        .ztt-grid > * { min-width: 0; }
+        .ztt-grid input[type="checkbox"] { justify-self: start; }
+        .ztt-grid input[type="number"] { max-width: 10em; }
+        .ztt-nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            margin: 8px 0 18px;
+            border-bottom: 1px solid var(--fill-quinary);
+        }
+        .ztt-nav button {
+            background: transparent;
+            color: var(--fill-secondary);
+            border: 0;
+            border-bottom: 2px solid transparent;
+            border-radius: 4px 4px 0 0;
+            margin: 0;
+            padding: 8px 12px;
+            cursor: pointer;
+        }
+        .ztt-nav button:hover { background: var(--fill-quinary); }
+        .ztt-nav button[aria-pressed="true"] {
+            color: var(--fill-primary);
+            border-bottom-color: var(--color-accent, AccentColor);
+            font-weight: 600;
+        }
+        .ztt-prompt {
+            width: 100%;
+            box-sizing: border-box;
+            resize: vertical;
+            font: inherit;
+            line-height: 1.6;
+            padding: 10px;
+            min-height: 7em;
+        }
+        .ztt-action-row { align-items: center; }
     </style>
-
+    <nav class="ztt-nav" aria-label="标题翻译设置">
+        <button type="button" aria-controls="ztt-page-common" aria-pressed="true">常用设置</button>
+        <button type="button" aria-controls="ztt-page-prompts" aria-pressed="false">AI 提示词</button>
+        <button type="button" aria-controls="ztt-page-auto" aria-pressed="false">自动翻译</button>
+        <button type="button" aria-controls="ztt-page-terms" aria-pressed="false">术语与校正</button>
+        <button type="button" aria-controls="ztt-page-advanced" aria-pressed="false">高级设置</button>
+    </nav>
+    <div id="ztt-page-common">
     <section>
         <h2>翻译服务</h2>
         <div class="ztt-grid">
@@ -103,30 +148,9 @@
                     <option value="custom">自定义 OpenAI-compatible API</option>
                 </optgroup>
             </select>
-
-            <label for="ztt-source-language-name">默认源语言名称</label>
-            <input
-                id="ztt-source-language-name"
-                type="text"
-                preference="extensions.zotero.titleTranslator.sourceLanguageName"
-                placeholder="English"
-            />
-
-            <label for="ztt-source-language-code">默认源语言代码</label>
-            <input
-                id="ztt-source-language-code"
-                type="text"
-                preference="extensions.zotero.titleTranslator.sourceLanguageCode"
-                placeholder="en"
-            />
         </div>
-        <p class="ztt-help">
-            MyMemory 和 TranslateGemma 使用默认源语言；其他多数服务自动识别。
-            目标语言固定为简体中文。下方只需配置你实际选用的服务。
-        </p>
     </section>
-
-    <details class="ztt-card" open="open">
+    <details class="ztt-card" data-provider="mymemory" hidden="hidden">
         <summary>MyMemory：无需 API Key 的免费在线服务</summary>
         <div class="ztt-grid">
             <label for="ztt-mymemory-email">联系邮箱（可选）</label>
@@ -142,7 +166,7 @@
         </p>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="google" hidden="hidden">
         <summary>Google Cloud Translation：免费额度 + 按量付费</summary>
         <div class="ztt-grid">
             <label for="ztt-google-key">API Key</label>
@@ -159,7 +183,7 @@
         </p>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="deepl" hidden="hidden">
         <summary>DeepL API Free / Pro</summary>
         <div class="ztt-grid">
             <label for="ztt-deepl-plan">套餐</label>
@@ -181,7 +205,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="microsoft" hidden="hidden">
         <summary>Microsoft Translator：F0 / 付费层</summary>
         <div class="ztt-grid">
             <label for="ztt-ms-endpoint">Endpoint</label>
@@ -209,7 +233,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="libretranslate" hidden="hidden">
         <summary>LibreTranslate：开源、自托管</summary>
         <div class="ztt-grid">
             <label for="ztt-libre-url">服务地址</label>
@@ -229,7 +253,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="ollama" hidden="hidden">
         <summary>Ollama：本地、离线</summary>
         <div class="ztt-grid">
             <label for="ztt-ollama-url">Ollama 地址</label>
@@ -252,7 +276,7 @@
         </p>
     </details>
 
-    <details class="ztt-card" open="open">
+    <details class="ztt-card" data-provider="qwen" hidden="hidden">
         <summary>阿里云百炼 Qwen-MT</summary>
         <div class="ztt-grid">
             <label for="ztt-qwen-base">Base URL</label>
@@ -280,7 +304,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="siliconflow" hidden="hidden">
         <summary>SiliconFlow（硅基流动）</summary>
         <div class="ztt-grid">
             <label for="ztt-sf-base">Base URL</label>
@@ -308,7 +332,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="volcengine" hidden="hidden">
         <summary>火山方舟（豆包）</summary>
         <div class="ztt-grid">
             <label for="ztt-volc-base">Base URL</label>
@@ -336,7 +360,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="deepseek" hidden="hidden">
         <summary>DeepSeek API</summary>
         <div class="ztt-grid">
             <label for="ztt-ds-base">Base URL</label>
@@ -363,7 +387,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="gemini" hidden="hidden">
         <summary>Google Gemini API</summary>
         <div class="ztt-grid">
             <label for="ztt-gemini-base">Base URL</label>
@@ -390,7 +414,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="openai" hidden="hidden">
         <summary>OpenAI API</summary>
         <div class="ztt-grid">
             <label for="ztt-openai-base">Base URL</label>
@@ -418,7 +442,7 @@
         </div>
     </details>
 
-    <details class="ztt-card">
+    <details class="ztt-card" data-provider="custom" hidden="hidden">
         <summary>自定义 OpenAI-compatible API</summary>
         <div class="ztt-grid">
             <label for="ztt-custom-base">Base URL</label>
@@ -449,6 +473,145 @@
         </div>
     </details>
 
+    <section>
+        <h2>标题补译</h2>
+        <p class="ztt-help">仅处理缺少译题的条目。执行前可确认数量，取消后保留已完成的译文。</p>
+        <div class="ztt-action-row">
+            <button id="ztt-rss-now" type="button">立即补译 RSS 条目…</button>
+            <button id="ztt-library-now" type="button">立即补译文库条目…</button>
+            <button id="ztt-rss-cancel" type="button">取消自动补译</button>
+            <button id="ztt-rss-reset" type="button">重置失败记录…</button>
+        </div>
+        <div class="ztt-grid">
+            <label for="ztt-skip-chinese">跳过中文标题</label>
+            <input
+                id="ztt-skip-chinese"
+                type="checkbox"
+                preference="extensions.zotero.titleTranslator.skipChinese"
+            />
+        </div>
+    </section>
+    <section>
+        <h2>进度与完成通知</h2>
+        <div class="ztt-grid">
+            <label for="ztt-show-translation-progress">显示翻译与补译进度（含取消按钮）</label>
+            <input id="ztt-show-translation-progress" type="checkbox" preference="extensions.zotero.titleTranslator.showTranslationProgress" />
+            <label for="ztt-show-completion-notification">
+                翻译完成后显示提示
+            </label>
+            <input
+                id="ztt-show-completion-notification"
+                type="checkbox"
+                preference="extensions.zotero.titleTranslator.showCompletionNotification"
+            />
+
+            <label for="ztt-completion-notification-seconds">
+                自动关闭时间（秒）
+            </label>
+            <input
+                id="ztt-completion-notification-seconds"
+                type="number"
+                min="2"
+                max="30"
+                step="1"
+                preference="extensions.zotero.titleTranslator.completionNotificationSeconds"
+            />
+        </div>
+    </section>
+    </div>
+    <div id="ztt-page-prompts" hidden="hidden">
+    <p class="ztt-help">编辑后自动保存，从下一次请求生效。原文由插件传入，匹配的术语会自动追加，无需填写占位符。已有译文保持不变。</p>
+    <p id="ztt-prompt-scope" class="ztt-help"></p>
+    <section>
+        <h2><label for="ztt-title-prompt">标题提示词</label></h2>
+        <textarea class="ztt-prompt" id="ztt-title-prompt" rows="6" spellcheck="false"></textarea>
+        <div class="ztt-action-row">
+            <button type="button" id="ztt-title-default">恢复中文默认</button>
+            <button type="button" id="ztt-title-original">使用原版英文</button>
+            <span class="ztt-help" id="ztt-title-status" role="status"></span>
+        </div>
+    </section>
+    <section>
+        <h2><label for="ztt-abstract-prompt">摘要提示词</label></h2>
+        <textarea class="ztt-prompt" id="ztt-abstract-prompt" rows="6" spellcheck="false"></textarea>
+        <div class="ztt-action-row">
+            <button type="button" id="ztt-abstract-default">恢复中文默认</button>
+            <button type="button" id="ztt-abstract-original">使用原版英文</button>
+            <span class="ztt-help" id="ztt-abstract-status" role="status"></span>
+        </div>
+    </section>
+    </div>
+    <div id="ztt-page-auto" hidden="hidden">
+    <section>
+        <h2>自动翻译新导入文献</h2>
+        <div class="ztt-grid">
+            <label for="ztt-auto-translate-on-add">
+                导入文献后自动翻译标题
+            </label>
+            <input
+                id="ztt-auto-translate-on-add"
+                type="checkbox"
+                preference="extensions.zotero.titleTranslator.autoTranslateOnAdd"
+            />
+
+            <label for="ztt-auto-translate-abstract-on-add">
+                导入后同时自动翻译摘要
+            </label>
+            <input
+                id="ztt-auto-translate-abstract-on-add"
+                type="checkbox"
+                preference="extensions.zotero.titleTranslator.autoTranslateAbstractOnAdd"
+            />
+
+            <label for="ztt-auto-translate-delay-seconds">
+                导入后等待时间（秒）
+            </label>
+            <input
+                id="ztt-auto-translate-delay-seconds"
+                type="number"
+                min="1"
+                max="30"
+                step="1"
+                preference="extensions.zotero.titleTranslator.autoTranslateDelaySeconds"
+            />
+        </div>
+        <p class="ztt-help">启用文库补译后，新增标题统一由补译队列处理。摘要仍由上方开关控制，通常消耗更多额度。</p>
+    </section>
+
+    <section>
+        <h2>RSS 与文库自动补译</h2>
+        <div class="ztt-grid">
+            <label for="ztt-rss-fixed-refresh">每天北京时间 12:00、18:00 统一刷新 RSS（重启后生效）</label>
+            <input id="ztt-rss-fixed-refresh" type="checkbox" preference="extensions.zotero.titleTranslator.rssFixedRefreshEnabled" />
+            <label for="ztt-library-enabled">启用普通文库新增及历史标题自动补译</label>
+            <input id="ztt-library-enabled" type="checkbox" preference="extensions.zotero.titleTranslator.libraryBackfillEnabled" />
+            <label for="ztt-library-startup">启动时检查普通文库历史漏译</label>
+            <input id="ztt-library-startup" type="checkbox" preference="extensions.zotero.titleTranslator.libraryOnStartup" />
+            <label for="ztt-rss-enabled">启用 RSS 自动翻译及历史补译</label>
+            <input id="ztt-rss-enabled" type="checkbox" preference="extensions.zotero.titleTranslator.rssBackfillEnabled" />
+            <label for="ztt-rss-new">翻译 RSS 新增条目</label>
+            <input id="ztt-rss-new" type="checkbox" preference="extensions.zotero.titleTranslator.rssNewItems" />
+            <label for="ztt-rss-startup">启动时检查 RSS 漏译</label>
+            <input id="ztt-rss-startup" type="checkbox" preference="extensions.zotero.titleTranslator.rssOnStartup" />
+            <label for="ztt-rss-refresh">RSS 刷新后检查历史漏译</label>
+            <input id="ztt-rss-refresh" type="checkbox" preference="extensions.zotero.titleTranslator.rssAfterRefresh" />
+            <label for="ztt-rss-retry">失败后自动重试（累计最多 3 次）</label>
+            <input id="ztt-rss-retry" type="checkbox" preference="extensions.zotero.titleTranslator.rssRetryEnabled" />
+            <label for="ztt-rss-range">自动补译历史范围（按收录时间）</label>
+            <select id="ztt-rss-range" preference="extensions.zotero.titleTranslator.rssRangeDays">
+                <option value="0">全部保留条目</option>
+                <option value="1">最近 1 天</option><option value="3">最近 3 天</option>
+                <option value="7">最近 7 天</option><option value="14">最近 14 天</option>
+                <option value="30">最近 30 天</option>
+            </select>
+            <label for="ztt-rss-batch">分批大小（自动连续处理，1–100）</label>
+            <input id="ztt-rss-batch" type="number" min="1" max="100" preference="extensions.zotero.titleTranslator.rssBatchLimit" />
+        </div>
+        <p class="ztt-help">仅补译缺少译题的可编辑文献。每秒最多启动一次请求，分批连续处理，无每日上限。</p>
+        <p class="ztt-help">启动或唤醒后只补检查最近错过的一轮。关闭固定刷新并重启后，各订阅恢复原有刷新间隔。</p>
+    </section>
+    </div>
+    <div id="ztt-page-terms" hidden="hidden">
     <section>
         <h2>术语表、外部集合与译后校正</h2>
         <div class="ztt-grid">
@@ -519,9 +682,63 @@
             译法，建议先审查并用少量文献测试。
         </p>
     </section>
-
+    </div>
+    <div id="ztt-page-advanced" hidden="hidden">
     <section>
-        <h2>PDF2zh Next 全文翻译术语桥接</h2>
+        <h2>批量处理</h2>
+        <div class="ztt-grid">
+            <label for="ztt-concurrency">并发数</label>
+            <input
+                id="ztt-concurrency"
+                type="number"
+                min="1"
+                max="6"
+                step="1"
+                preference="extensions.zotero.titleTranslator.concurrency"
+            />
+
+            <label for="ztt-timeout">超时（毫秒）</label>
+            <input
+                id="ztt-timeout"
+                type="number"
+                min="5000"
+                step="1000"
+                preference="extensions.zotero.titleTranslator.timeoutMs"
+            />
+
+            />
+        </div>
+        <p class="ztt-help">
+            MyMemory 和 Ollama 固定单并发；其他服务使用设定的并发数。
+            整库翻译前会显示实际请求数量和服务费用提示。
+        </p>
+    </section>
+    <section>
+        <h2>源语言</h2>
+        <div class="ztt-grid">
+            <label for="ztt-source-language-name">默认源语言名称</label>
+            <input
+                id="ztt-source-language-name"
+                type="text"
+                preference="extensions.zotero.titleTranslator.sourceLanguageName"
+                placeholder="English"
+            />
+
+            <label for="ztt-source-language-code">默认源语言代码</label>
+            <input
+                id="ztt-source-language-code"
+                type="text"
+                preference="extensions.zotero.titleTranslator.sourceLanguageCode"
+                placeholder="en"
+            />
+        </div>
+        <p class="ztt-help">
+            MyMemory 和 TranslateGemma 使用默认源语言；其他多数服务自动识别。
+            目标语言固定为简体中文。
+        </p>
+    </section>
+    <details class="ztt-card">
+        <summary>PDF2zh Next 全文翻译术语桥接</summary>
         <div class="ztt-grid">
             <label for="ztt-pdf2zh-bridge-enabled">
                 启用 PDF2zh 术语桥接
@@ -636,169 +853,7 @@
             建议同时勾选“关闭 PDF2zh 自动术语提取”和“强制忽略旧翻译缓存”。
             同步失败不会阻断 PDF2zh 原来的翻译流程。
         </p>
-    </section>
-
-    <section>
-        <h2>自动翻译新导入文献</h2>
-        <div class="ztt-grid">
-            <label for="ztt-auto-translate-on-add">
-                导入文献后自动翻译标题
-            </label>
-            <input
-                id="ztt-auto-translate-on-add"
-                type="checkbox"
-                preference="extensions.zotero.titleTranslator.autoTranslateOnAdd"
-            />
-
-            <label for="ztt-auto-translate-abstract-on-add">
-                导入后同时自动翻译摘要
-            </label>
-            <input
-                id="ztt-auto-translate-abstract-on-add"
-                type="checkbox"
-                preference="extensions.zotero.titleTranslator.autoTranslateAbstractOnAdd"
-            />
-
-            <label for="ztt-auto-translate-delay-seconds">
-                导入后等待时间（秒）
-            </label>
-            <input
-                id="ztt-auto-translate-delay-seconds"
-                type="number"
-                min="1"
-                max="30"
-                step="1"
-                preference="extensions.zotero.titleTranslator.autoTranslateDelaySeconds"
-            />
-        </div>
-        <p class="ztt-help">
-            默认关闭。启用后，Zotero 新增普通文献条目时会自动加入翻译队列，
-            包括浏览器连接器、RIS/BibTeX 导入、通过 DOI/PMID 添加、PDF 元数据识别，
-            以及同步到本机的新条目。短时间内新增的条目会合并处理，不逐篇弹出确认框。
-        </p>
-        <p class="ztt-warning">
-            自动翻译只处理启用后新增的普通文献，仍会跳过中文内容、已有译文、
-            空标题或摘要、附件、笔记、批注和不可编辑条目。摘要通常远长于标题，
-            会消耗更多 token、配额或费用，因此摘要自动翻译默认关闭。启用前请先完成
-            服务配置，并用少量文献测试。
-        </p>
-    </section>
-
-    <section>
-        <h2>RSS 与文库自动补译</h2>
-        <div class="ztt-grid">
-            <label for="ztt-rss-fixed-refresh">每天北京时间 12:00、18:00 统一刷新 RSS（重启后生效）</label>
-            <input id="ztt-rss-fixed-refresh" type="checkbox" preference="extensions.zotero.titleTranslator.rssFixedRefreshEnabled" />
-            <label for="ztt-library-enabled">启用普通文库新增及历史标题自动补译</label>
-            <input id="ztt-library-enabled" type="checkbox" preference="extensions.zotero.titleTranslator.libraryBackfillEnabled" />
-            <label for="ztt-library-startup">启动时检查普通文库历史漏译</label>
-            <input id="ztt-library-startup" type="checkbox" preference="extensions.zotero.titleTranslator.libraryOnStartup" />
-            <label for="ztt-rss-enabled">启用 RSS 自动翻译及历史补译</label>
-            <input id="ztt-rss-enabled" type="checkbox" preference="extensions.zotero.titleTranslator.rssBackfillEnabled" />
-            <label for="ztt-rss-new">翻译 RSS 新增条目</label>
-            <input id="ztt-rss-new" type="checkbox" preference="extensions.zotero.titleTranslator.rssNewItems" />
-            <label for="ztt-rss-startup">启动时检查 RSS 漏译</label>
-            <input id="ztt-rss-startup" type="checkbox" preference="extensions.zotero.titleTranslator.rssOnStartup" />
-            <label for="ztt-rss-refresh">RSS 刷新后检查历史漏译</label>
-            <input id="ztt-rss-refresh" type="checkbox" preference="extensions.zotero.titleTranslator.rssAfterRefresh" />
-            <label for="ztt-rss-retry">失败后自动重试（累计最多 3 次）</label>
-            <input id="ztt-rss-retry" type="checkbox" preference="extensions.zotero.titleTranslator.rssRetryEnabled" />
-            <label for="ztt-rss-range">自动补译历史范围（按收录时间）</label>
-            <select id="ztt-rss-range" preference="extensions.zotero.titleTranslator.rssRangeDays">
-                <option value="0">全部保留条目</option>
-                <option value="1">最近 1 天</option><option value="3">最近 3 天</option>
-                <option value="7">最近 7 天</option><option value="14">最近 14 天</option>
-                <option value="30">最近 30 天</option>
-            </select>
-            <label for="ztt-rss-batch">分批大小（自动连续处理，1–100）</label>
-            <input id="ztt-rss-batch" type="number" min="1" max="100" preference="extensions.zotero.titleTranslator.rssBatchLimit" />
-        </div>
-        <div class="ztt-actions">
-            <button id="ztt-rss-now" type="button">立即补译 RSS 条目…</button>
-            <button id="ztt-library-now" type="button">立即补译文库条目…</button>
-            <button id="ztt-rss-cancel" type="button">取消自动补译</button>
-            <button id="ztt-rss-reset" type="button">重置失败记录…</button>
-        </div>
-        <p class="ztt-help">始终跳过已有译文、空标题及中文标题（沿用“跳过中文标题”设置）。
-            复用当前服务、术语表和并发设置，只补标题，不自动补摘要。请求启动至少间隔 1 秒。
-            无每日请求上限。自动任务分批连续处理，直到完成、取消或关闭相应开关。
-            文库补译覆盖可编辑的个人及群组文库，在启动、新增和更新时检查；附件、笔记、批注、已删除及只读条目跳过。
-            文库补译启用时，新增标题也使用同一队列，避免与原有导入自动翻译重复请求；摘要仍沿用原开关。
-            手动执行先确认总数量，再分批连续处理全部候选条目。右键分类包含子分类，右键订阅只处理该订阅。
-            关闭相应开关后手动入口仍可用，取消不会撤销已保存译文。
-            RSS 刷新保护历史标题和摘要译文，不改变 RSS 的抓取元数据状态。</p>
-        <p class="ztt-note">固定刷新启用时，启动或唤醒后只补检查最近错过的一轮；电脑休眠或 Zotero 退出期间不执行。
-            手动刷新不改变固定时刻，新收录条目仍及时翻译。各订阅原有间隔设置保留，关闭固定刷新并重启后恢复。</p>
-    </section>
-
-    <section>
-        <h2>进度与完成通知</h2>
-        <div class="ztt-grid">
-            <label for="ztt-show-translation-progress">显示翻译与补译进度（含取消按钮）</label>
-            <input id="ztt-show-translation-progress" type="checkbox" preference="extensions.zotero.titleTranslator.showTranslationProgress" />
-            <label for="ztt-show-completion-notification">
-                翻译完成后显示提示
-            </label>
-            <input
-                id="ztt-show-completion-notification"
-                type="checkbox"
-                preference="extensions.zotero.titleTranslator.showCompletionNotification"
-            />
-
-            <label for="ztt-completion-notification-seconds">
-                自动关闭时间（秒）
-            </label>
-            <input
-                id="ztt-completion-notification-seconds"
-                type="number"
-                min="2"
-                max="30"
-                step="1"
-                preference="extensions.zotero.titleTranslator.completionNotificationSeconds"
-            />
-        </div>
-        <p class="ztt-help">
-            完成提示使用 Zotero 右下角的无声、非模态通知，不再调用会触发
-            Windows 系统提示音的完成弹窗。关闭此开关后，翻译结束时不显示完成窗口；
-            配置错误和整库翻译前的确认框仍会显示。
-        </p>
-    </section>
-
-    <section>
-        <h2>批量处理</h2>
-        <div class="ztt-grid">
-            <label for="ztt-concurrency">并发数</label>
-            <input
-                id="ztt-concurrency"
-                type="number"
-                min="1"
-                max="6"
-                step="1"
-                preference="extensions.zotero.titleTranslator.concurrency"
-            />
-
-            <label for="ztt-timeout">超时（毫秒）</label>
-            <input
-                id="ztt-timeout"
-                type="number"
-                min="5000"
-                step="1000"
-                preference="extensions.zotero.titleTranslator.timeoutMs"
-            />
-
-            <label for="ztt-skip-chinese">跳过中文标题</label>
-            <input
-                id="ztt-skip-chinese"
-                type="checkbox"
-                preference="extensions.zotero.titleTranslator.skipChinese"
-            />
-        </div>
-        <p class="ztt-help">
-            MyMemory 和 Ollama 固定单并发；其他服务使用设定的并发数。
-            整库翻译前会显示实际请求数量和服务费用提示。
-        </p>
-    </section>
-
+    </details>
     <section>
         <h2>数据与安全</h2>
         <p class="ztt-help">
@@ -813,4 +868,5 @@
             接收待翻译标题。
         </p>
     </section>
+    </div>
 </div>

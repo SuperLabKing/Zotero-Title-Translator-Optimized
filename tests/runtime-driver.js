@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.7', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.8', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -64,6 +64,38 @@ async function run() {
     sidebarItem.setField('extra', 'titleTranslation: 历史译题\nabstractTranslation: 保留摘要\nDOI: 10/local');
     await sidebarItem.saveTx();
     const win = Zotero.getMainWindow();
+    {
+        const uri = path => addon.getResourceURI(path).spec;
+        const markup = Zotero.File.getContentsFromURL(uri('content/preferences.xhtml'));
+        const doc = new win.DOMParser().parseFromString(markup, 'application/xhtml+xml');
+        const scope = new Cu.Sandbox(win, {sandboxPrototype: win, sameZoneAs: win});
+        Object.defineProperty(scope, 'document', {value: doc});
+        Services.scriptloader.loadSubScript(uri('core.js'), scope);
+        Services.scriptloader.loadSubScript(uri('content/preferences.js'), scope);
+        scope.ZoteroTitleTranslatorPreferences.init();
+        const get = id => doc.getElementById('ztt-' + id);
+        const event = (node, name) => node.dispatchEvent(new win.Event(name));
+        const provider = get('provider');
+        check('only current provider visible', doc.querySelector('[data-provider]:not([hidden])')?.dataset.provider === 'custom');
+        for (const option of provider.options) {
+            provider.value = option.value;
+            event(provider, 'change');
+            const visible = doc.querySelectorAll('[data-provider]:not([hidden])');
+            if (visible.length !== 1 || visible[0].dataset.provider !== option.value) throw new Error('provider mismatch');
+        }
+        check('all provider panels switch', provider.options.length === 13);
+        event(doc.querySelector('[aria-controls="ztt-page-prompts"]'), 'click');
+        check('prompt tab visible alone', !get('page-prompts').hidden && get('page-common').hidden);
+        get('abstract-prompt').value = 'TEST_ABSTRACT';
+        event(get('abstract-prompt'), 'input');
+        event(get('title-original'), 'click');
+        check('independent prompt preferences', Zotero.Prefs.get(prefix + 'aiTitlePrompt', true).startsWith('Translate the academic')
+            && Zotero.Prefs.get(prefix + 'aiAbstractPrompt', true) === 'TEST_ABSTRACT');
+        event(get('title-default'), 'click');
+        event(get('abstract-default'), 'click');
+        check('reset restores editable defaults', get('title-prompt').value.includes('中文学术标题')
+            && !Zotero.Prefs.get(prefix + 'aiTitlePrompt', true) && !Zotero.Prefs.get(prefix + 'aiAbstractPrompt', true));
+    }
     await win.ZoteroPane.selectItem(sidebarItem.id);
     const box = win.document.querySelector('info-box');
     const row = () => box.querySelector('[data-custom-row-id^="zotero-title-translator"][data-custom-row-id$="-titleTranslation"]');
@@ -135,12 +167,19 @@ async function run() {
         items = await Zotero.Items.getAll(feed.id, true, false);
         return find(n);
     }
+    check('default Chinese title prompt', (await state()).natural);
+    set('aiTitlePrompt', 'TEST_TITLE_ONLY');
+    set('aiAbstractPrompt', 'TEST_ABSTRACT_ONLY');
     const seventh = await add(7);
     await wait(() => /titleTranslation:/.test(seventh.getField('extra')));
     check('manual refresh new item auto translation', await count() === beforeRefresh + 1);
+    check('custom title prompt independent of abstract', (await state()).custom);
+    set('aiTitlePrompt', '');
+    set('aiAbstractPrompt', '');
     set('rssNewItems', false);
     const eighth = await add(8);
     await wait(() => /titleTranslation:/.test(eighth.getField('extra')));
+    check('restored default prompt', (await state()).natural);
     check('refresh completion backfill without add trigger', await count() === beforeRefresh + 2);
     set('rssNewItems', true);
     await state({ total: 9 }); await feed._updateFeed(); items = await Zotero.Items.getAll(feed.id, true, false);

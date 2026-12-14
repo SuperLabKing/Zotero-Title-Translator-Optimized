@@ -1,6 +1,8 @@
 # Zotero Title Translator
 
-Built-in editable Title Translation row without Translate for Zotero. RSS backfill build (fixed refresh at 12:00/18:00 Beijing time): `0.3.12.7`. See [delivery notes](docs/RSS-交付说明.md). Same add-on ID and preferences; automatic updates disabled. Source synchronization to [the user's repository](https://github.com/SuperLabKing/Zotero-Title-Translator-Optimized) is explicitly authorized; no upstream submission or GitHub Release.
+Settings now show only the selected provider. Edit title and abstract prompts independently under AI Prompts. Changes apply to future requests. Traditional translation APIs and dedicated Qwen-MT keep their native parameters.
+
+Built-in editable Title Translation row without Translate for Zotero. RSS backfill build (fixed refresh at 12:00/18:00 Beijing time): `0.3.12.8`. See [delivery notes](docs/RSS-交付说明.md). Same add-on ID and preferences; automatic updates disabled. Source synchronization to [the user's repository](https://github.com/SuperLabKing/Zotero-Title-Translator-Optimized) is explicitly authorized; no upstream submission or GitHub Release.
 
 English | [中文](README.md)
 

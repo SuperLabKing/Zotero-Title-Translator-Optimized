@@ -572,6 +572,75 @@
         return true;
     }
 
+    function bindPrompt(kind, key) {
+        const core = root.ZoteroTitleTranslatorCore;
+        const field = element("ztt-" + kind + "-prompt");
+        const status = element("ztt-" + kind + "-status");
+        const natural = core.defaultAIPrompt(kind);
+        const original = core.academicTranslationInstruction([], kind);
+        const saved = String(Zotero.Prefs.get(PREF_PREFIX + key, true) || "");
+        field.value = saved.trim() ? saved : natural;
+
+        function describe() {
+            const text = field.value.trim();
+            status.textContent = !text ? "留空将使用中文默认"
+                : text === natural ? "中文默认" : text === original ? "原版英文" : "自定义";
+        }
+        function save() {
+            try {
+                const text = field.value.trim();
+                Zotero.Prefs.set(PREF_PREFIX + key, text === natural ? "" : text, true);
+                describe();
+                status.textContent += " · 已保存";
+            }
+            catch {
+                status.textContent = "保存失败，请检查提示词长度";
+            }
+        }
+        function use(text) {
+            field.value = text;
+            save();
+        }
+        describe();
+        field.addEventListener("input", save);
+        field.addEventListener("blur", () => {
+            if (!field.value.trim()) use(natural);
+        });
+        bindButton("ztt-" + kind + "-default", () => use(natural));
+        bindButton("ztt-" + kind + "-original", () => use(original));
+    }
+
+    function bindSettings() {
+        const pane = element("ztt-settings");
+        if (!pane || pane.dataset.zttBound) return;
+        const buttons = pane.querySelectorAll(".ztt-nav button");
+        for (const button of buttons) {
+            button.addEventListener("click", () => {
+                for (const tab of buttons) {
+                    tab.setAttribute("aria-pressed", String(tab === button));
+                    element(tab.getAttribute("aria-controls")).hidden = tab !== button;
+                }
+            });
+        }
+        const provider = element("ztt-provider");
+        function showProvider(value) {
+            for (const card of pane.querySelectorAll("[data-provider]")) {
+                card.hidden = card.dataset.provider !== value;
+                card.open = !card.hidden;
+            }
+            element("ztt-prompt-scope").textContent =
+                ["google", "deepl", "microsoft", "libretranslate", "mymemory"].includes(value)
+                    ? "当前服务为传统机器翻译。切换到 AI 对话模型后才会使用这些提示词。"
+                    : value === "qwen" ? "Qwen-MT 使用专用翻译参数。仅对话模型使用下方提示词。"
+                    : "当前服务使用下方提示词。请勿填写 API 密钥或隐私信息。";
+        }
+        provider.addEventListener("change", () => showProvider(provider.value));
+        showProvider(Zotero.Prefs.get(PREF_PREFIX + "provider", true) || provider.value);
+        bindPrompt("title", "aiTitlePrompt");
+        bindPrompt("abstract", "aiAbstractPrompt");
+        pane.dataset.zttBound = "true";
+    }
+
     function init() {
         const found = [
             bindButton("ztt-rss-now", () => Zotero.ZoteroTitleTranslator.backfillRSS()),
@@ -612,6 +681,7 @@
             initialized = true;
             observer?.disconnect();
             observer = null;
+            bindSettings();
             if (element("ztt-pdf2zh-bridge-status")) {
                 refreshPdf2zhBridgeStatus();
             }
@@ -641,4 +711,4 @@
     }
 
     setTimeout(init, 0);
-})(window);
+})(globalThis);
