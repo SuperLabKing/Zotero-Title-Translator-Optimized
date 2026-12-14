@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.10', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.11', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -65,6 +65,7 @@ async function run() {
     await sidebarItem.saveTx();
     const win = Zotero.getMainWindow();
     {
+        set('terminologyEntries', '# annotation\nRNA => 核糖核酸 | 旧译法');
         const uri = path => addon.getResourceURI(path).spec;
         const markup = Zotero.File.getContentsFromURL(uri('content/preferences.xhtml'));
         const doc = new win.DOMParser().parseFromString(markup, 'application/xhtml+xml');
@@ -86,7 +87,59 @@ async function run() {
         check('all provider panels switch', provider.options.length === 13);
         event(doc.querySelector('[aria-controls="ztt-page-prompts"]'), 'click');
         check('prompt tab visible alone', !get('page-prompts').hidden && get('page-common').hidden);
+        const table = get('terms-editor');
+        const sampleTable = get('examples-editor');
+        const readPref = name => Zotero.Prefs.get(prefix + name, true);
+        const cells = panel => panel.querySelectorAll('[data-rows] textarea');
+        const fill = (el, text) => { el.value = text; event(el, 'input'); };
+        const paste = (el, text) => {
+            const e = new win.Event('paste', {cancelable:true});
+            Object.defineProperty(e, 'clipboardData', {value:{getData: () => text}});
+            el.dispatchEvent(e);
+        };
+        check('one settings page for prompts and pairs', get('page-prompts').contains(table)
+            && get('page-prompts').contains(sampleTable) && !get('page-terms'));
+        check('legacy aliases and default examples parsed', cells(table)[2].value === '旧译法'
+            && cells(sampleTable).length === 6);
+        fill(cells(table)[1], '标准名称');
+        event(cells(table)[1], 'blur');
+        check('term edit retains comments and aliases', readPref('terminologyEntries') === '# annotation\nRNA = 标准名称 | 旧译法');
+        event(table.querySelector('[data-add]'), 'click');
+        fill(cells(table)[0], 'rna');
+        fill(cells(table)[1], '重复');
+        event(cells(table)[1], 'blur');
+        check('duplicate source rejected', !readPref('terminologyEntries').includes('重复'));
+        fill(cells(table)[0], 'DNA');
+        fill(cells(table)[1], '脱氧核糖核酸');
+        cells(table)[1].dispatchEvent(new win.KeyboardEvent('keydown', {key: 'Enter'}));
+        check('enter saves and adds blank row', cells(table).length === 9 && readPref('terminologyEntries').includes('DNA = 脱氧核糖核酸'));
+        paste(cells(table)[0], 'ABC\t新词\nrna\t重复');
+        check('duplicate paste rejected atomically', !readPref('terminologyEntries').includes('ABC'));
+        paste(cells(table)[0], 'ABC\t新词\r\nDEF\t另一词\r\n');
+        check('two column paste', readPref('terminologyEntries').includes('ABC = 新词\nDEF = 另一词'));
+        fill(table.querySelector('input'), '旧译法');
+        check('alias search', cells(table).length === 3 && cells(table)[0].value === 'RNA');
+        set('terminologyEntries', '');
+        get('terminology-entries').value = '';
+        event(get('terminology-entries'), 'change');
+        check('raw/import change refreshes table', cells(table).length === 0);
+        event(sampleTable.querySelector('[data-add]'), 'click');
+        const prior = readPref('aiTitleExamples');
+        fill(cells(sampleTable)[0], 'Example');
+        event(cells(sampleTable)[0], 'blur');
+        check('partial example not stored', readPref('aiTitleExamples') === prior);
+        fill(cells(sampleTable)[1], '新示例');
+        event(cells(sampleTable)[1], 'blur');
+        check('paired example saved', readPref('aiTitleExamples').startsWith('Example\n新示例\n\n'));
         const examples = get('title-examples');
+        examples.value = 'Unpaired legacy example';
+        event(examples, 'input');
+        event(examples, 'change');
+        check('legacy unpaired text preserved', !get('legacy-examples').hidden
+            && readPref('aiTitleExamples') === 'Unpaired legacy example');
+        examples.value = scope.ZoteroTitleTranslatorCore.defaultTitleExamples();
+        event(examples, 'input');
+        event(examples, 'change');
         check('examples separate from prompt', examples.value.includes('调控基因组学')
             && !get('title-prompt').value.includes('调控基因组学'));
         examples.value = 'TEST_EXAMPLE\n示例';

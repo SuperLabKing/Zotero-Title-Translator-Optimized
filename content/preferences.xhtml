@@ -111,12 +111,38 @@
             min-height: 7em;
         }
         .ztt-action-row { align-items: center; }
+        .ztt-pairs input[type="search"] { flex: 1; min-width: 8em; }
+        .ztt-pair {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 8em;
+            align-items: start;
+            gap: 6px;
+            padding: 6px 0;
+            border-bottom: 1px solid var(--fill-quinary);
+        }
+        .ztt-pair textarea {
+            font: inherit;
+            line-height: 1.5;
+            padding: 5px;
+            box-sizing: border-box;
+            width: 100%;
+            resize: vertical;
+            overflow-wrap: anywhere;
+        }
+        .ztt-pair > div { display: flex; flex-wrap: wrap; gap: 3px; }
+        .ztt-pair button { min-width: 0; margin: 0; padding: 4px 6px; }
+        .ztt-pair > label { grid-column: 1 / -1; }
+        .ztt-pairs [data-error="true"] { color: var(--color-red-70); }
+        @media (max-width: 650px) {
+            .ztt-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .ztt-pair > span { display: none; }
+            .ztt-pair > div { grid-column: 1 / -1; }
+        }
     </style>
     <nav class="ztt-nav" aria-label="标题翻译设置">
         <button type="button" aria-controls="ztt-page-common" aria-pressed="true">常用设置</button>
-        <button type="button" aria-controls="ztt-page-prompts" aria-pressed="false">AI 提示词</button>
+        <button type="button" aria-controls="ztt-page-prompts" aria-pressed="false">提示词与术语</button>
         <button type="button" aria-controls="ztt-page-auto" aria-pressed="false">自动翻译</button>
-        <button type="button" aria-controls="ztt-page-terms" aria-pressed="false">术语与校正</button>
         <button type="button" aria-controls="ztt-page-advanced" aria-pressed="false">高级设置</button>
     </nav>
     <div id="ztt-page-common">
@@ -520,36 +546,132 @@
     </section>
     </div>
     <div id="ztt-page-prompts" hidden="hidden">
-    <p class="ztt-help">编辑后自动保存，从下一次请求生效。原文由插件传入，匹配的术语会自动追加，无需填写占位符。已有译文保持不变。</p>
+    <p class="ztt-help">两列填好后移开焦点自动保存。Tab 切换中英文，Enter 新增一行，也可从 Excel 粘贴两列。修改仅影响后续翻译。</p>
     <p id="ztt-prompt-scope" class="ztt-help"></p>
-    <section>
-        <h2><label for="ztt-title-prompt">标题提示词</label></h2>
-        <textarea class="ztt-prompt" id="ztt-title-prompt" rows="6" spellcheck="false"></textarea>
+    <details class="ztt-card" open="open">
+        <summary>标题提示词</summary>
+        <textarea class="ztt-prompt" id="ztt-title-prompt" aria-label="标题提示词" rows="6" spellcheck="false"></textarea>
         <div class="ztt-action-row">
             <button type="button" id="ztt-title-default">恢复中文默认</button>
             <button type="button" id="ztt-title-original">使用原版英文</button>
             <span class="ztt-help" id="ztt-title-status" role="status"></span>
         </div>
-    </section>
-    <section>
-        <h2><label for="ztt-title-examples">标题翻译示例</label></h2>
-        <p class="ztt-help" id="ztt-examples-help">每组先写原文，下一行写译文，组间空一行。仅翻译标题时发送，留空即可停用。</p>
-        <textarea class="ztt-prompt" id="ztt-title-examples" rows="8" spellcheck="false"
-            aria-describedby="ztt-examples-help" placeholder="可粘贴中英文对照，或恢复默认示例"></textarea>
+    </details>
+    <details class="ztt-card">
+        <summary>标题翻译示例</summary>
+        <p class="ztt-help">仅用于标题翻译。删除全部示例即可停用，示例越多，输入用量越高。</p>
+        <div class="ztt-pairs" id="ztt-examples-editor">
+            <div class="ztt-action-row">
+                <button type="button" data-add="">＋ 添加示例</button>
+                <input type="search" placeholder="搜索示例" aria-label="搜索示例" />
+                <span data-count="" class="ztt-help"></span>
+            </div>
+            <div class="ztt-pair"><strong>英文标题</strong><strong>中文译题</strong><span>操作</span></div>
+            <div data-rows=""></div>
+            <div class="ztt-action-row">
+                <button type="button" data-prev="">上一页</button>
+                <button type="button" data-next="">下一页</button>
+                <span data-message="" role="status" class="ztt-help"></span>
+            </div>
+        </div>
+        <div id="ztt-legacy-examples" hidden="hidden">
+            <p class="ztt-warning">旧示例无法自动分组，已保留原文。每组原文和译文各占一行，组间空一行。修改后移开焦点即可重新识别。</p>
+            <textarea class="ztt-prompt" id="ztt-title-examples" aria-label="旧示例原文" rows="8"></textarea>
+        </div>
         <div class="ztt-action-row">
             <button type="button" id="ztt-examples-default">恢复默认示例</button>
             <span class="ztt-help" id="ztt-examples-status" role="status"></span>
         </div>
-    </section>
-    <section>
-        <h2><label for="ztt-abstract-prompt">摘要提示词</label></h2>
-        <textarea class="ztt-prompt" id="ztt-abstract-prompt" rows="6" spellcheck="false"></textarea>
+    </details>
+    <details class="ztt-card">
+        <summary>术语库与译后校正</summary>
+        <div class="ztt-grid">
+            <label for="ztt-terminology-enabled">
+                启用自定义术语表
+            </label>
+            <input
+                id="ztt-terminology-enabled"
+                type="checkbox"
+                preference="extensions.zotero.titleTranslator.terminologyEnabled"
+            />
+
+        </div>
+        <p class="ztt-help">“更多”可设置需纠正的旧译法。启用后，匹配的术语会参与翻译与译后校正。</p>
+        <div class="ztt-pairs" id="ztt-terms-editor">
+            <div class="ztt-action-row">
+                <button type="button" data-add="">＋ 添加术语</button>
+                <input type="search" placeholder="搜索术语" aria-label="搜索术语" />
+                <span data-count="" class="ztt-help"></span>
+            </div>
+            <div class="ztt-pair"><strong>英文术语</strong><strong>标准译法</strong><span>操作</span></div>
+            <div data-rows=""></div>
+            <div class="ztt-action-row">
+                <button type="button" data-prev="">上一页</button>
+                <button type="button" data-next="">下一页</button>
+                <span data-message="" role="status" class="ztt-help"></span>
+            </div>
+        </div>
+        <details>
+            <summary>批量导入、导出与原始规则</summary>
+        <div class="ztt-action-row">
+            <button
+                id="ztt-import-terminology"
+                type="button"
+                data-search-strings-raw="术语 导入 CSV TSV JSON TXT glossary"
+            >
+                导入一个或多个术语文件…
+            </button>
+            <button
+                id="ztt-export-terminology"
+                type="button"
+            >
+                导出当前术语表…
+            </button>
+            <button
+                id="ztt-save-terminology-template"
+                type="button"
+            >
+                保存 CSV 模板…
+            </button>
+        </div>
+        <span
+            id="ztt-terminology-import-status"
+            role="status"
+            aria-live="polite"
+        ></span>
+
+        <p class="ztt-help">
+            手动规则每行一条：<code>源术语 = 标准译法</code>。可在标准译法后用
+            <code>|</code> 写出需要纠正的旧译法，例如：
+            <code>case-control study = 病例对照研究 | 病例控制研究</code>。
+            旧版 <code>=&gt;</code> 仍可读取，但保存、导入和导出统一使用
+            <code>=</code>。以 <code>#</code> 开头的行视为注释。
+        </p>
+        <p class="ztt-help">
+            可导入 UTF-8 的 TXT、CSV、TSV 和 JSON。CSV/TSV 推荐列名：
+            <code>source</code>、<code>target</code>、<code>aliases</code>；
+            没有表头时按前两列作为源术语和标准译法。Excel 文件请先另存为
+            UTF-8 CSV。可一次选择多个文件，并选择合并或替换当前术语表。
+        </p>
+        <p class="ztt-warning">
+            大模型和 Qwen-MT 会在提示词中接收命中的术语规则；所有服务都会在译后
+            将标题中仍保留的源术语及列出的错误译法替换为标准译法。导入文件中的
+            同源术语会覆盖较早规则。外部术语集合可能包含不适合当前学科或语境的
+            译法，建议先审查并用少量文献测试。
+        </p>
+        <textarea class="ztt-prompt" id="ztt-terminology-entries" rows="6" aria-label="原始术语规则"
+            preference="extensions.zotero.titleTranslator.terminologyEntries"></textarea>
+        </details>
+    </details>
+    <details class="ztt-card">
+        <summary>摘要提示词</summary>
+        <textarea class="ztt-prompt" id="ztt-abstract-prompt" aria-label="摘要提示词" rows="6" spellcheck="false"></textarea>
         <div class="ztt-action-row">
             <button type="button" id="ztt-abstract-default">恢复中文默认</button>
             <button type="button" id="ztt-abstract-original">使用原版英文</button>
             <span class="ztt-help" id="ztt-abstract-status" role="status"></span>
         </div>
-    </section>
+    </details>
     </div>
     <div id="ztt-page-auto" hidden="hidden">
     <section>
@@ -619,78 +741,6 @@
         </div>
         <p class="ztt-help">仅补译缺少译题的可编辑文献。每秒最多启动一次请求，分批连续处理，无每日上限。</p>
         <p class="ztt-help">启动或唤醒后只补检查最近错过的一轮。关闭固定刷新并重启后，各订阅恢复原有刷新间隔。</p>
-    </section>
-    </div>
-    <div id="ztt-page-terms" hidden="hidden">
-    <section>
-        <h2>术语表、外部集合与译后校正</h2>
-        <div class="ztt-grid">
-            <label for="ztt-terminology-enabled">
-                启用自定义术语表
-            </label>
-            <input
-                id="ztt-terminology-enabled"
-                type="checkbox"
-                preference="extensions.zotero.titleTranslator.terminologyEnabled"
-            />
-
-            <label for="ztt-terminology-entries">
-                术语规则
-            </label>
-            <textarea
-                id="ztt-terminology-entries"
-                rows="10"
-                preference="extensions.zotero.titleTranslator.terminologyEntries"
-                placeholder="cholera = 霍乱&#10;case-control study = 病例对照研究 | 病例控制研究"
-            ></textarea>
-        </div>
-
-        <div class="ztt-action-row">
-            <button
-                id="ztt-import-terminology"
-                type="button"
-                data-search-strings-raw="术语 导入 CSV TSV JSON TXT glossary"
-            >
-                导入一个或多个术语文件…
-            </button>
-            <button
-                id="ztt-export-terminology"
-                type="button"
-            >
-                导出当前术语表…
-            </button>
-            <button
-                id="ztt-save-terminology-template"
-                type="button"
-            >
-                保存 CSV 模板…
-            </button>
-        </div>
-        <span
-            id="ztt-terminology-import-status"
-            role="status"
-            aria-live="polite"
-        ></span>
-
-        <p class="ztt-help">
-            手动规则每行一条：<code>源术语 = 标准译法</code>。可在标准译法后用
-            <code>|</code> 写出需要纠正的旧译法，例如：
-            <code>case-control study = 病例对照研究 | 病例控制研究</code>。
-            旧版 <code>=&gt;</code> 仍可读取，但保存、导入和导出统一使用
-            <code>=</code>。以 <code>#</code> 开头的行视为注释。
-        </p>
-        <p class="ztt-help">
-            可导入 UTF-8 的 TXT、CSV、TSV 和 JSON。CSV/TSV 推荐列名：
-            <code>source</code>、<code>target</code>、<code>aliases</code>；
-            没有表头时按前两列作为源术语和标准译法。Excel 文件请先另存为
-            UTF-8 CSV。可一次选择多个文件，并选择合并或替换当前术语表。
-        </p>
-        <p class="ztt-warning">
-            大模型和 Qwen-MT 会在提示词中接收命中的术语规则；所有服务都会在译后
-            将标题中仍保留的源术语及列出的错误译法替换为标准译法。导入文件中的
-            同源术语会覆盖较早规则。外部术语集合可能包含不适合当前学科或语境的
-            译法，建议先审查并用少量文献测试。
-        </p>
     </section>
     </div>
     <div id="ztt-page-advanced" hidden="hidden">

@@ -1944,6 +1944,7 @@
         normalizeOneLine,
         parseTerminology,
         formatTerminology,
+        parseDelimitedRows,
         normalizeTerminologyText,
         mergeTerminologyEntries,
         parseTerminologyDocument,

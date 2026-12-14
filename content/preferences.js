@@ -572,6 +572,230 @@
         return true;
     }
 
+    function bindPairs(kind, field, persist) {
+        const core = root.ZoteroTitleTranslatorCore;
+        const terms = kind === "terms";
+        const panel = element("ztt-" + kind + "-editor");
+        const rows = panel.querySelector("[data-rows]");
+        const search = panel.querySelector("input");
+        const status = panel.querySelector("[data-message]");
+        const prev = panel.querySelector("[data-prev]");
+        const next = panel.querySelector("[data-next]");
+        const size = 20;
+        let records = [];
+        let page = 0;
+        let snapshot = "";
+
+        function message(text, error = false) {
+            status.textContent = text;
+            status.dataset.error = String(error);
+        }
+        function node(parent, tag, text = "") {
+            const el = document.createElementNS("http://www.w3.org/1999/xhtml", tag);
+            if (text) el.textContent = text;
+            parent.appendChild(el);
+            return el;
+        }
+        function button(parent, label, fn) {
+            const el = node(parent, "button", label);
+            el.type = "button";
+            el.addEventListener("click", fn);
+            return el;
+        }
+        function reload() {
+            snapshot = field.value;
+            records = [];
+            message("");
+            if (terms) {
+                for (const raw of snapshot.split(/\r?\n/)) {
+                    const entry = core.parseTerminology(raw)[0];
+                    records.push(entry ? { ...entry, raw } : { raw });
+                }
+            }
+            else {
+                const groups = snapshot.trim() ? snapshot.trim().split(/\n\s*\n/) : [];
+                for (const raw of groups) {
+                    const pair = raw.split("\n");
+                    if (pair.length !== 2 || pair.some(line => !line.trim())) {
+                        panel.hidden = true;
+                        element("ztt-legacy-examples").hidden = false;
+                        return;
+                    }
+                    records.push({ source: pair[0], target: pair[1], raw });
+                }
+                panel.hidden = false;
+                element("ztt-legacy-examples").hidden = true;
+            }
+            search.value = "";
+            page = 0;
+            render();
+        }
+        function serialize(entry) {
+            const source = core.normalizeOneLine(entry.source);
+            const target = core.normalizeOneLine(entry.target);
+            if (!source || !target) throw new Error("请填完整英文和中文，当前行尚未保存。");
+            if (!terms) return source + "\n" + target;
+            const aliases = entry.aliases || [];
+            const raw = core.formatTerminology([{source, target, aliases}]);
+            const parsed = core.parseTerminology(raw)[0];
+            if (!parsed || parsed.source !== source || parsed.target !== target
+                || aliases.some(alias => alias !== target && !parsed.aliases.includes(alias))) {
+                throw new Error("术语含有与原始规则冲突的分隔符，请检查等号或竖线。");
+            }
+            return raw;
+        }
+        function commit(updated) {
+            if (field.value !== snapshot) throw new Error("内容已在其他位置更新，请重新打开设置。");
+            const text = updated.filter(r => r.raw !== undefined).map(r => r.raw)
+                .join(terms ? "\n" : "\n\n");
+            persist(text);
+            snapshot = field.value;
+            records = updated;
+            message("已保存");
+        }
+        function saveEntries(entries, current) {
+            try {
+                const keys = new Set(records.filter(r => r !== current && r.raw && r.source)
+                    .map(r => core.normalizeOneLine(r.source).toLowerCase()));
+                for (const item of entries) {
+                    item.raw = serialize(item);
+                    const key = core.normalizeOneLine(item.source).toLowerCase();
+                    if (keys.has(key)) throw new Error("英文重复，请搜索并修改已有行。本次更改未保存。");
+                    keys.add(key);
+                }
+                if (current) {
+                    commit(records.map(r => r === current ? entries[0] : r));
+                }
+                else {
+                    commit([...entries, ...records.filter(r => r.raw !== undefined || r.draft?.some(Boolean))]);
+                }
+                return true;
+            }
+            catch (error) {
+                message(error.message, true);
+                return false;
+            }
+        }
+        function resize(el) {
+            if (!el.clientWidth) return;
+            el.style.height = "auto";
+            el.style.height = (el.scrollHeight + 4) + "px";
+        }
+        function add() {
+            let record = records.find(r => r.raw === undefined);
+            if (!record) {
+                record = {source: "", target: "", aliases: []};
+                records.unshift(record);
+            }
+            search.value = "";
+            page = 0;
+            render();
+            rows.querySelector("textarea")?.focus();
+        }
+        function draw(record) {
+            const row = node(rows, "div");
+            row.className = "ztt-pair";
+            const source = node(row, "textarea");
+            const target = node(row, "textarea");
+            const actions = node(row, "div");
+            const fields = [source, target];
+            if (terms) {
+                const label = node(row, "label", "需要纠正的旧译法（每行一种）");
+                label.hidden = true;
+                const aliases = node(label, "textarea");
+                fields.push(aliases);
+                button(actions, record.aliases?.length ? "更多 •" : "更多", () => {
+                    label.hidden = !label.hidden;
+                    resize(aliases);
+                    if (!label.hidden) aliases.focus();
+                });
+            }
+            button(actions, "删除", () => {
+                if (record.raw && !window.confirm("删除这组中英文对照？\n" + record.source)) return;
+                try {
+                    commit(records.filter(r => r !== record));
+                    render();
+                }
+                catch (error) { message(error.message, true); }
+            });
+            function save() {
+                if (!record.draft) return true;
+                const [en, cn, other = ""] = record.draft;
+                const item = { source: core.normalizeOneLine(en), target: core.normalizeOneLine(cn),
+                    aliases: other.split("\n").map(core.normalizeOneLine).filter(Boolean) };
+                if (!saveEntries([item], record)) return false;
+                record = item;
+                source.value = item.source;
+                target.value = item.target;
+                return true;
+            }
+            function paste(event) {
+                const text = event.clipboardData?.getData("text/plain");
+                if (!text?.includes("\t")) return;
+                event.preventDefault();
+                const cells = core.parseDelimitedRows(text, "\t").filter(pair => pair.some(v => v.trim()));
+                if (!cells.length || cells.some(pair => pair.length !== 2)) {
+                    message("请仅复制英文和中文两列，不含表头。", true);
+                    return;
+                }
+                if (saveEntries(cells.map(([en, cn]) => ({source: en, target: cn})))) {
+                    search.value = "";
+                    page = 0;
+                    render();
+                    message("已新增 " + cells.length + " 组");
+                }
+            }
+            const values = record.draft || [record.source, record.target, record.aliases?.join("\n") || ""];
+            fields.forEach((el, i) => {
+                el.value = values[i];
+                el.rows = 1;
+                el.placeholder = ["输入英文", "输入中文译文", "可选"][i];
+                el.setAttribute("aria-label", ["英文", "中文译文", "旧译法"][i]);
+                el.addEventListener("input", () => {
+                    record.draft = fields.map(f => f.value);
+                    resize(el);
+                });
+                el.addEventListener("blur", () => {
+                    if (el === source && !target.value.trim()) return;
+                    save();
+                });
+                if (i === 2) return;
+                el.addEventListener("paste", paste);
+                el.addEventListener("keydown", event => {
+                    if (event.key !== "Enter" || event.isComposing) return;
+                    event.preventDefault();
+                    if (!source.value.trim()) source.focus();
+                    else if (!target.value.trim()) target.focus();
+                    else if (save()) add();
+                });
+            });
+        }
+        function fit() {
+            for (const el of rows.querySelectorAll("textarea")) resize(el);
+        }
+        function render() {
+            const query = search.value.trim().toLowerCase();
+            const list = records.filter(r => r.source !== undefined &&
+                (!query || (r.draft || [r.raw]).join(" ").toLowerCase().includes(query)));
+            page = Math.min(page, Math.max(0, Math.ceil(list.length / size) - 1));
+            rows.replaceChildren();
+            list.slice(page * size, (page + 1) * size).forEach(draw);
+            panel.querySelector("[data-count]").textContent = list.length + " 组"
+                + (list.length > size ? " · 第 " + (page + 1) + " 页" : "");
+            prev.hidden = page === 0;
+            next.hidden = (page + 1) * size >= list.length;
+            fit();
+        }
+        panel.querySelector("[data-add]").addEventListener("click", add);
+        search.addEventListener("input", () => { page = 0; render(); });
+        prev.addEventListener("click", () => { page--; render(); });
+        next.addEventListener("click", () => { page++; render(); });
+        panel.closest("details").addEventListener("toggle", fit);
+        field.addEventListener("change", reload);
+        reload();
+        return { reload, fit };
+    }
+
     function bindPrompt(kind, key) {
         const core = root.ZoteroTitleTranslatorCore;
         const field = element("ztt-" + kind + "-prompt");
@@ -592,9 +816,19 @@
             pendingSplit = stored === "@auto";
             examplesStatus.textContent = parts.examples ? "" : "未启用";
             examples.addEventListener("input", () => save(true));
+            const editor = bindPairs("examples", examples, text => {
+                const previous = examples.value;
+                examples.value = text;
+                if (!save(true)) {
+                    examples.value = previous;
+                    throw new Error("示例保存失败，请检查长度。");
+                }
+            });
             bindButton("ztt-examples-default", () => {
+                if (examples.value.trim() && examples.value !== core.defaultTitleExamples()
+                    && !window.confirm("用三组默认示例替换当前示例？")) return;
                 examples.value = core.defaultTitleExamples();
-                save(true);
+                if (save(true)) editor.reload();
             });
         }
         else {
@@ -628,7 +862,9 @@
             catch {
                 const target = editingExamples ? examplesStatus : status;
                 target.textContent = "保存失败，请检查文本长度";
+                return false;
             }
+            return true;
         }
         function use(text) {
             field.value = text;
@@ -653,6 +889,9 @@
                     tab.setAttribute("aria-pressed", String(tab === button));
                     element(tab.getAttribute("aria-controls")).hidden = tab !== button;
                 }
+                if (button.getAttribute("aria-controls") === "ztt-page-prompts") {
+                    for (const panel of pane.querySelectorAll(".ztt-pairs")) panel.closest("details").dispatchEvent(new Event("toggle"));
+                }
             });
         }
         const provider = element("ztt-provider");
@@ -671,6 +910,12 @@
         showProvider(Zotero.Prefs.get(PREF_PREFIX + "provider", true) || provider.value);
         bindPrompt("title", "aiTitlePrompt");
         bindPrompt("abstract", "aiAbstractPrompt");
+        const terms = element("ztt-terminology-entries");
+        terms.value = Zotero.Prefs.get(TERMINOLOGY_PREF, true) || "";
+        bindPairs("terms", terms, text => {
+            Zotero.Prefs.set(TERMINOLOGY_PREF, text, true);
+            terms.value = text;
+        });
         pane.dataset.zttBound = "true";
     }
 
