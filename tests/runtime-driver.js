@@ -29,7 +29,7 @@ async function run() {
     await wait(() => Zotero.ZoteroTitleTranslator);
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
     const addon = await AddonManager.getAddonByID('zotero-title-translator@zhouyi654.github.io');
-    check('installed custom XPI', addon.version === '0.3.12.8', addon.version);
+    check('installed custom XPI', addon.version === '0.3.12.9', addon.version);
     set('showCompletionNotification', false);
     const feeds = Zotero.Feeds.getAll();
     if (Zotero.Prefs.get('extensions.zttTest.phase', true) === 2) {
@@ -167,13 +167,13 @@ async function run() {
         items = await Zotero.Items.getAll(feed.id, true, false);
         return find(n);
     }
-    check('default Chinese title prompt', (await state()).natural);
+    check('default Chinese title prompt with three examples', (await state()).natural);
     set('aiTitlePrompt', 'TEST_TITLE_ONLY');
     set('aiAbstractPrompt', 'TEST_ABSTRACT_ONLY');
     const seventh = await add(7);
     await wait(() => /titleTranslation:/.test(seventh.getField('extra')));
     check('manual refresh new item auto translation', await count() === beforeRefresh + 1);
-    check('custom title prompt independent of abstract', (await state()).custom);
+    check('custom title prompt independent of abstract and without injected examples', (await state()).custom);
     set('aiTitlePrompt', '');
     set('aiAbstractPrompt', '');
     set('rssNewItems', false);

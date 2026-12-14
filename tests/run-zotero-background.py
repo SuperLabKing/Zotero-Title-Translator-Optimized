@@ -39,8 +39,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/v1/chat/completions':
             state['calls'] += 1
             instruction = payload['messages'][0]['content']
-            state['natural'] = '中文学术标题' in instruction
-            state['custom'] = instruction.startswith('TEST_TITLE_ONLY')
+            state['natural'] = all(term in instruction for term in (
+                '中文学术标题', '调控基因组学', '药物反应预测框架', '组织再生的细胞起源'))
+            state['custom'] = instruction.startswith('TEST_TITLE_ONLY') and '调控基因组学' not in instruction
             state['thinking'] = payload.get('thinking')
             if state.pop('truncateNext', False):
                 return self.send({'choices': [{'finish_reason': 'length', 'message': {'content': '不能保存的半句'}}]})

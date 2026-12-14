@@ -27,4 +27,13 @@ for (const kind of ["title", "abstract"]) {
     assert.ok(local.messages[0].content.endsWith(source));
     assert.ok(core.defaultAIPrompt(kind).includes(kind === "abstract" ? "统计量" : "中文学术标题"));
 }
+const titlePrompt = core.defaultAIPrompt("title");
+const abstractPrompt = core.defaultAIPrompt("abstract");
+for (const sample of ["调控基因组学", "药物反应预测框架", "组织再生的细胞起源"]) {
+    assert.ok(titlePrompt.includes(sample));
+    assert.ok(!abstractPrompt.includes(sample));
+}
+const system = core.buildGenericChatPayload("mock", source, {}, terms, "title", titlePrompt).messages[0].content;
+assert.ok(system.startsWith(titlePrompt));
+assert.ok(system.endsWith("RNA => 核糖核酸"));
 console.log("AI prompt routing and terminology tests passed.");

@@ -950,12 +950,25 @@
     }
 
     function defaultAIPrompt(contentKind = "title") {
-        const task = contentKind === "abstract"
-            ? "将学术摘要完整译为简体中文。按原文顺序保留各段及小标题，理清指代和句间衔接，长句可按意群拆分。保留研究设计、统计量和所有限定条件。"
-            : "将学术论文标题译为简体中文。先厘清研究对象、方法和主要发现，再按中文学术标题的习惯组织语序。避免照搬英文修饰顺序、堆叠“的”或生硬套用被动句。";
-        return task
-            + "准确区分相关与因果，保留否定、比较方向和不确定性。使用通行术语，保留基因和蛋白符号、化学式、拉丁学名、缩写、数字和单位。"
-            + "忠实原意，不增删信息。只输出译文，不附原文、解释、思考过程或额外标签。";
+        const abstract = contentKind === "abstract";
+        const task = abstract
+            ? "将学术摘要完整译为简体中文。保留原有段落、小标题和论证顺序。结合上下文理清指代，自然衔接前后句，必要时按意群拆分长句。保留研究设计、统计量和限定条件。"
+            : "将论文标题译为自然、凝练的中文学术标题，使用简体中文。先理清核心含义和修饰关系，再按中文习惯组织语序。可调整句式、词性和标点，避免逐词翻译和修饰语堆叠。";
+        const requirements = "按学科语境选词，优先遵循所附术语表。保留必要的专名、符号、缩写、数字和单位。"
+            + "审校译文是否通顺、准确，不增删信息，不改变否定、比较方向、因果关系或证据强度。仅输出最终译文。";
+        if (abstract) return task + "\n" + requirements;
+        return [
+            task, requirements, "",
+            "以下示例仅供参考，翻译时以待译原文为准。",
+            "Toward generalizable and interpretable AI in regulatory genomics",
+            "调控基因组学：迈向兼具泛化能力与可解释性的人工智能",
+            "",
+            "A framework for predicting drug responses from single-cell gene expression profiles",
+            "基于单细胞基因表达谱的药物反应预测框架",
+            "",
+            "Single-cell transcriptomics reveals the cellular origins of tissue regeneration",
+            "单细胞转录组学揭示组织再生的细胞起源"
+        ].join("\n");
     }
 
     function academicTranslationInstruction(
